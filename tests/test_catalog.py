@@ -20,10 +20,17 @@ class CatalogCoverageTests(unittest.TestCase):
         root=Path(__file__).parents[1]
         catalog=json.loads((root/'catalog.json').read_text(encoding='utf8'))
         recipes=json.loads((root/'recipes.json').read_text(encoding='utf8'))
-        self.assertEqual(len(catalog),61)
-        self.assertEqual({i['slug'] for i in catalog},set(recipes))
+        downloadable = [item for item in catalog if item.get('modFileUrl')]
+        pending = [item for item in catalog if not item.get('modFileUrl')]
+        self.assertEqual(len({item['slug'] for item in catalog}), len(catalog))
+        self.assertEqual({item['slug'] for item in downloadable}, set(recipes))
+        manager = EclipseManager(root, root/'tests', root/'tests', root)
+        status = {item['slug']: item['supported'] for item in manager.catalog()['items']}
+        for item in pending:
+            self.assertNotIn(item['slug'], recipes)
+            self.assertFalse(status[item['slug']])
         appids=[]
-        for item in catalog:
+        for item in downloadable:
             recipe=recipes[item['slug']]
             self.assertEqual(recipe['url'],item['modFileUrl'])
             self.assertTrue(recipe['files'])
