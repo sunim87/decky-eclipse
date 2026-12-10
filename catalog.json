@@ -4,10 +4,10 @@
     "title": "Black Myth: Wukong",
     "type": "ready",
     "gameVersionEn": "1.0.21.23831. Build - 21393610",
-    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.rar",
-    "modFileName": "Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.rar",
-    "modFileSize": 262887062,
-    "updatedAt": "2026-10-21T22:55:23.000Z"
+    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.7z",
+    "modFileName": "Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.7z",
+    "modFileSize": 443721326,
+    "updatedAt": "2026-12-09T11:22:08.000Z"
   },
   {
     "slug": "hogwarts-legacy",
@@ -608,5 +608,15 @@
     "modFileName": "The_Blood_of_Dawnwalker_v1_1_0_Graphics_Opt_Mod_port_08_11_2026.rar",
     "modFileSize": 62626266,
     "updatedAt": "2026-11-10T02:14:31.000Z"
+  },
+  {
+    "slug": "dragon-age-the-veilguard",
+    "title": "Dragon Age: The Veilguard",
+    "type": "ready",
+    "gameVersionEn": null,
+    "modFileUrl": null,
+    "modFileName": null,
+    "modFileSize": null,
+    "updatedAt": "2026-12-08T14:11:57.000Z"
   }
 ]

@@ -4,7 +4,7 @@
     "builds": [
       "21393610"
     ],
-    "payload": "For Licence/Black Myth Wukong",
+    "payload": "Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026/For Licence/Black Myth Wukong",
     "files": [
       "b1/Binaries/Win64/b1-Win64-Shipping.exe",
       "b1/Content/Paks/pakchunk26-Windows_0_p.pak"
@@ -20,9 +20,9 @@
     "notes": [
       "최초 설치 전 원본 게임의 셰이더 컴파일을 완료하고 게임을 종료하세요."
     ],
-    "sha256": "ef9c447e31bf202657bfb746a61a9a453db07676630fa3d7c2e6bef21c198cf1",
-    "size": 262887062,
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.rar"
+    "sha256": "2811814de9be2f7c709aa0ae2128d321aaca915cd0253c7130c822841e41a896",
+    "size": 443721326,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.7z"
   },
   "hogwarts-legacy": {
     "appid": "990080",
