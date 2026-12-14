@@ -14,7 +14,8 @@ class DiscoveryTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name)
+        # Match steamdata.shortcuts(), including Windows runners with 8.3 TEMP aliases.
+        self.base = Path(tmp.name).resolve()
         self.home = self.base / 'home'
         self.apps = self.home / '.local/share/Steam/steamapps'
         self.apps.mkdir(parents=True)
