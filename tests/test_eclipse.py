@@ -139,7 +139,7 @@ class ManagerTests(unittest.TestCase):
     def test_restart_can_restore_interrupted_install(self):
         self.assertTrue(self.manager.apply('test', '123')['ok'])
         path = self.manager.journal('123')
-        state = json.loads(path.read_text())
+        state = json.loads(path.read_text(encoding='utf8'))
         state['phase'] = 'applying'
         eclipse.save(path, state)
         new = eclipse.EclipseManager(self.plugin, self.base / 'settings', self.base / 'runtime', self.home)
@@ -325,9 +325,9 @@ class ManagerTests(unittest.TestCase):
         found=shortcuts(self.home)
         self.assertEqual(found[0]['appid'],'4000000000')
         self.assertEqual(found[0]['path'],str(self.root.resolve()))
-        self.assertEqual(launch_options(self.home,'4000000000'),'ENV=1 %command%')
+        self.assertEqual(launch_options(self.home,'4000000000','1'),'ENV=1 %command%')
         (config/'localconfig.vdf').write_text('"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { "123" { "LaunchOptions" "TEST=1 %command%" } } } } } }',encoding='utf8')
-        self.assertEqual(launch_options(self.home,'123'),'TEST=1 %command%')
+        self.assertEqual(launch_options(self.home,'123','1'),'TEST=1 %command%')
 
     def test_range_download_retries_truncated_chunk(self):
         content=b'mod archive bytes'*100

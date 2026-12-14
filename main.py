@@ -34,11 +34,16 @@ class Plugin:
     async def launch_task(self, appid=None):
         return await asyncio.to_thread(self.manager.launch_task, appid)
 
-    async def finish_launch(self, appid):
-        return await asyncio.to_thread(self.manager.finish_launch, appid)
+    async def finish_launch(self, appid, task_id, phase):
+        if not isinstance(task_id, str) or not task_id or phase not in ('install_launch_pending', 'restore_launch_pending'):
+            return {'ok': False, 'error': '시작 옵션 작업을 확인할 수 없습니다.'}
+        return await asyncio.to_thread(self.manager.finish_launch, appid, task_id, phase)
 
     async def fail_launch(self, message):
         return self.manager.fail_launch(message)
 
-    async def read_launch_options(self, appid):
-        return await asyncio.to_thread(self.manager.read_launch_options, appid)
+    async def read_launch_options(self, appid, account_id=None):
+        from steamdata import launch_options
+        if not account_id:
+            return None
+        return await asyncio.to_thread(launch_options, self.manager.home, str(appid), account_id)

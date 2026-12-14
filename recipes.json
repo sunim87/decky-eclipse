@@ -10927,42 +10927,6 @@
       }
     }
   },
-  "need-for-speed-heat": {
-    "appid": "1222680",
-    "builds": [
-      "10351341"
-    ],
-    "payload": "Need For Speed Heat",
-    "files": [
-      "CryptBase.dll",
-      "Data/initfs_Win32",
-      "Koaloader.config.json",
-      "Patch/initfs_Win32",
-      "version.dll"
-    ],
-    "anchors": [],
-    "anchor_dirs": [],
-    "unpacked_size": 7902944,
-    "version": "1.0.60.7040. Build - 10351341.",
-    "notes": [
-      "CryptBase.dll을 Proton 프리픽스에도 설치합니다. 프리픽스가 없으면 게임을 한 번 실행한 뒤 종료하세요.",
-      "제작자는 정품에서 작동하지 않을 수 있다고 안내합니다. 파일 자동 적용과 실제 게임 호환성은 별개입니다."
-    ],
-    "sha256": "bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2",
-    "size": 1545145,
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Need_For_Speed_Heat_v1.0.60.7040_Graphics_Opt_Mod_09.11.2025.rar",
-    "prefix_copies": [
-      {
-        "source": "CryptBase.dll",
-        "path": "CryptBase.dll"
-      }
-    ],
-    "launch": {
-      "env": {
-        "WINEDLLOVERRIDES": "CryptBase,version=n,b"
-      }
-    }
-  },
   "mortal-kombat-1": {
     "appid": "1971870",
     "builds": [
@@ -11329,7 +11293,10 @@
       "ph_ft/work/bin/x64/renderer_x64_rwdi.dll"
     ],
     "anchors": [],
-    "anchor_dirs": [],
+    "anchor_dirs": [
+      "ph_ft/source",
+      "ph_ft/work/bin/x64"
+    ],
     "unpacked_size": 200497481,
     "version": "1.2.5. Build -  20432820.",
     "notes": [],

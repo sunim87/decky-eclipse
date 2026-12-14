@@ -1,4 +1,4 @@
-"""Generate the reviewed, pinned 58-game installation catalog from audit evidence."""
+"""Generate the reviewed, pinned installation catalog from audit evidence."""
 import json
 from pathlib import Path
 import re
@@ -6,11 +6,15 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from eclipse import game_key
+from eclipse import game_key, validate_recipes, allowed_recipes, BLOCKED_SLUGS
 
 AUDIT=ROOT/'research'
 items=json.loads((AUDIT/'items.json').read_text(encoding='utf8'))
-steam=json.loads((AUDIT/'steam-search.json').read_text(encoding='utf8'))
+steam=json.loads((AUDIT/'steam-search.json').read_bytes()) if (AUDIT/'steam-search.json').exists() else {}
+reviewed=allowed_recipes(validate_recipes(json.loads((ROOT/'recipes.json').read_bytes())))
+eligible = {i['slug'] for i in items if i.get('modFileUrl') and i['slug'] not in BLOCKED_SLUGS}
+if set(reviewed) - eligible:
+    raise SystemExit('Missing reviewed items. Check the feed before removing any rules.')
 
 # Paths below are selected from the actual archived file inventories, not guessed at runtime.
 PAYLOADS={
@@ -61,8 +65,6 @@ NOTES={
                    '사이트 표기는 2.31이지만 실제 압축 파일의 Readme는 2.3을 지정합니다. 해당 버전을 확인하세요.'],
  'starfield':['성능 우선 정품 v2와 제작자가 필수로 지정한 약 8.9 GB 추가 텍스처를 함께 설치합니다. 충분한 다운로드·백업 공간이 필요합니다.'],
  'mafia-the-old-country':['정품 Steam Deck 프리셋입니다. 제작자는 NPC 감소로 일부 진행 문제가 생길 수 있다고 안내합니다. 문제가 생기면 원상 복구하세요.'],
- 'need-for-speed-heat':['CryptBase.dll을 Proton 프리픽스에도 설치합니다. 프리픽스가 없으면 게임을 한 번 실행한 뒤 종료하세요.',
-                        '제작자는 정품에서 작동하지 않을 수 있다고 안내합니다. 파일 자동 적용과 실제 게임 호환성은 별개입니다.'],
  'need-for-speed-most-wanted-2012':['제작자는 비정품 1.5.0.0 기준으로 안내합니다. 정품 호환성은 확인되지 않았습니다.'],
  'burnout-paradise-remastered':['제작자는 비정품 1.0.0.0 기준으로 안내합니다. 정품 호환성은 확인되지 않았습니다. Legion Go 전용 변형은 제외합니다.'],
  'optimizaciya-dlya-007-first-light':['SSGI Off 프리셋입니다. 제작자는 비정품 1.0.0.0 기준으로 안내하며, 정품 호환성은 확인되지 않았습니다.'],
@@ -89,7 +91,24 @@ def game_files(inventory):
 recipes={};missing=[]
 for item in items:
     slug=item['slug'];folder=AUDIT/slug
-    if not (folder/'archive.json').exists():
+    if slug not in eligible:
+        continue
+    existing = reviewed.get(slug)
+    metadata = folder/'archive.json'
+    if existing:
+        # Rebuilding an unrelated rule must not reset reviewed payloads,
+        # supersession links, exclusions, builds, or third-party approvals.
+        category = 'other' if item.get('type')=='third_party' else item.get('type','ready')
+        if (existing['url'] != item['modFileUrl'] or
+                item.get('modFileSize') not in (None,existing['size']) or
+                category != existing.get('approved_type','ready') or
+                metadata.is_file() and json.loads(metadata.read_bytes()).get('sha256') != existing['sha256']):
+            raise SystemExit('Manual review of changed release required: '+slug)
+        recipes[slug]=existing
+        continue
+    if item.get('type') != 'ready':
+        raise SystemExit('Review and explicitly approve third-party release: '+slug)
+    if not metadata.exists():
         missing.append(slug);continue
     inv=inventory(folder);files=game_files(inv)
     payload=PAYLOADS.get(slug)
@@ -134,10 +153,7 @@ for item in items:
         recipe['remove']=[{'folder':'SwGame/Content/Paks','glob':'*optional*'}]
     elif slug=='cyberpunk-2077':
         recipe['remove']=[{'path':s} for s in ['archive/pc/content/basegame_3_nightcity_gi.archive','archive/pc/ep1/ep1_1_nightcity_gi.archive']]
-    if slug=='need-for-speed-heat':
-        recipe['prefix_copies']=[{'source':'CryptBase.dll','path':'CryptBase.dll'}]
-        recipe['launch']={'env':{'WINEDLLOVERRIDES':'CryptBase,version=n,b'}}
-    elif slug=='star-wars-outlaws':recipe['launch']={'env':{'WINEDLLOVERRIDES':'version=n,b'}}
+    if slug=='star-wars-outlaws':recipe['launch']={'env':{'WINEDLLOVERRIDES':'version=n,b'}}
     elif slug=='need-for-speed-most-wanted-2012':recipe['launch']={'env':{'WINEDLLOVERRIDES':'dinput8=n,b'}}
     elif slug=='stellar-blade':recipe['launch']={'env':{'SteamDeck':'0'}}
     elif slug in ('death-stranding-2-on-the-beach','doom-the-dark-ages'):
@@ -164,11 +180,16 @@ for item in items:
 if missing:
     print('Not ready:',missing)
     sys.exit(1)
-assert len(recipes)==58,len(recipes)
+if set(recipes) != eligible or set(allowed_recipes(validate_recipes(recipes))) != eligible:
+    raise SystemExit('Incomplete or suspended rules')
+for item in items:
+    r=recipes.get(item['slug'])
+    if r and (r['url']!=item['modFileUrl'] or item.get('modFileSize') not in (None,r['size'])):
+        raise SystemExit('Archive does not match the publication: '+item['slug'])
 (ROOT/'recipes.json').write_text(json.dumps(recipes,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
 keys=['slug','title','type','gameVersionEn','modFileUrl','modFileName','modFileSize','updatedAt']
 catalog=[{k:i.get(k) for k in keys} for i in items]
 for i in catalog:
     if i['slug']=='optimizaciya-dlya-007-first-light':i['title']='007 First Light'
 (ROOT/'catalog.json').write_text(json.dumps(catalog,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
-print('Wrote all 58 recipes.')
+print('Wrote', len(recipes), 'reviewed recipes.')

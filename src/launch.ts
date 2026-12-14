@@ -4,13 +4,21 @@ type Apps = {
   GetAppLaunchOptions?: (appid: number) => Promise<string>;
   SetAppLaunchOptions?: (appid: number, options: string) => Promise<unknown> | unknown;
 };
-type Task = { appid: string; options: string; allowed: string[] };
-const nativeApps = () => (globalThis as unknown as { SteamClient?: { Apps?: Apps } }).SteamClient?.Apps;
-const readDisk = callable<[appid: string], string | null>('read_launch_options');
-const task = callable<[appid: string], Task | null>('launch_task');
-const finish = callable<[appid: string], { ok: boolean }>('finish_launch');
+type Task = {
+  appid: string; task_id: string; phase: 'install_launch_pending' | 'restore_launch_pending';
+  options: string; allowed: string[];
+};
+type Steam = {
+  Apps?: Apps;
+  WebChat?: { GetCurrentUserAccountID?: () => number | string | Promise<number | string> };
+};
+const steam = () => (globalThis as unknown as { SteamClient?: Steam }).SteamClient;
+const nativeApps = () => steam()?.Apps;
+const readDisk = callable<[appid: string, account: string | null], string | null>('read_launch_options');
+export const launchTask = callable<[appid: string | null], Task | null>('launch_task');
+const finish = callable<[appid: string, taskId: string, phase: string], { ok: boolean; error?: string }>('finish_launch');
 const fail = callable<[message: string], { ok: boolean }>('fail_launch');
-const syncing = new Map<string, Promise<void>>();
+const syncing = new Map<string, { id: string; work: Promise<void> }>();
 
 export async function currentLaunchOptions(appid: string): Promise<string> {
   const apps = nativeApps();
@@ -24,30 +32,66 @@ export async function currentLaunchOptions(appid: string): Promise<string> {
   }).appDetailsStore;
   const value = store?.GetAppDetails?.(Number(appid))?.strLaunchOptions;
   if (typeof value === 'string') return value;
-  const disk = await readDisk(appid);
+  let account: string | null = null;
+  try {
+    const id = await steam()?.WebChat?.GetCurrentUserAccountID?.();
+    if (id && /^[1-9][0-9]*$/.test(String(id))) account = String(id);
+  } catch { /* The backend refuses ambiguous account data. */ }
+  const disk = await readDisk(appid, account);
   if (typeof disk !== 'string') throw new Error('원래 시작 옵션을 확인하지 못했습니다. Steam에서 게임 속성을 연 뒤 다시 시도하세요.');
   return disk;
 }
 
-export function syncLaunch(appid: string): Promise<void> {
-  const existing = syncing.get(appid);
-  if (existing) return existing;
-  const work = (async () => {
-    try {
-      const pending = await task(appid);
-      if (!pending) return;
-      const current = await currentLaunchOptions(appid);
-      if (!pending.allowed.includes(current)) throw new Error('시작 옵션이 작업 중 변경되었습니다. 기존 옵션을 보호하기 위해 중단했습니다.');
-      if (current !== pending.options) {
-        const result = await nativeApps()!.SetAppLaunchOptions!(Number(appid), pending.options);
-        if (result === false) throw new Error('Steam 시작 옵션 설정에 실패했습니다.');
+const unchanged = (a: Task, b: Task | null) =>
+  a.appid === b?.appid && a.task_id === b.task_id && a.phase === b.phase;
+const conflict = '시작 옵션이 작업 중 변경되었습니다. 기존 옵션을 보호하기 위해 중단했습니다.';
+
+async function writeAndVerify(pending: Task) {
+  const { appid, task_id, phase, options, allowed } = pending;
+  try {
+    let current = await currentLaunchOptions(appid);
+    if (!allowed.includes(current)) throw new Error(conflict);
+    if (!unchanged(pending, await launchTask(appid))) throw new Error('시작 옵션 작업이 변경되었습니다.');
+    if (current !== options) {
+      const result = await nativeApps()!.SetAppLaunchOptions!(Number(appid), options);
+      if (result === false) throw new Error('Steam 시작 옵션 설정에 실패했습니다.');
+      // Some Steam builds return void immediately and update the details store later.
+      for (const delay of [0, 100, 200, 400, 800, 1500]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        current = await currentLaunchOptions(appid);
+        if (current === options) break;
+        if (!allowed.includes(current)) throw new Error(conflict);
       }
-      await finish(appid);
-    } catch (e) {
-      await fail(String(e));
-      throw e;
+      if (current !== options) throw new Error('Steam 시작 옵션 저장을 확인하지 못했습니다. 게임 속성을 확인하고 다시 시도하세요.');
     }
-  })().finally(() => syncing.delete(appid));
-  syncing.set(appid, work);
+    const result = await finish(appid, task_id, phase);
+    if (!result.ok) throw new Error(result.error || '시작 옵션 완료 기록을 저장하지 못했습니다.');
+  } catch (e) {
+    // A delayed response from a previous phase must not mark its successor as failed.
+    if (unchanged(pending, await launchTask(appid))) await fail(String(e));
+    throw e;
+  }
+}
+
+export async function syncLaunch(appid: string, restoreOnly = false): Promise<void> {
+  const pending = await launchTask(appid);
+  if (!pending) return;
+  if (pending.appid !== appid || !pending.task_id ||
+      !['install_launch_pending', 'restore_launch_pending'].includes(pending.phase)) {
+    throw new Error('시작 옵션 작업 정보를 확인하지 못했습니다.');
+  }
+  if (restoreOnly && pending.phase !== 'restore_launch_pending') {
+    throw new Error('설치가 보류된 모드입니다. 원상 복구를 진행하세요.');
+  }
+  const id = pending.phase + '/' + pending.task_id;
+  const existing = syncing.get(appid);
+  if (existing) {
+    if (existing.id === id) return existing.work;
+    // A restore superseding an old install needs a fresh task and a fresh Steam value.
+    await existing.work.catch(() => {});
+    return syncLaunch(appid, restoreOnly);
+  }
+  const work = writeAndVerify(pending).finally(() => syncing.delete(appid));
+  syncing.set(appid, { id, work });
   return work;
 }

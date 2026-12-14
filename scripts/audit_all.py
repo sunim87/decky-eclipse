@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
-import urllib.request
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'research'
@@ -17,32 +17,37 @@ OUT.mkdir(exist_ok=True)
 BZ = Path('C:/Program Files/Bandizip/bz.exe')
 
 
-def fetch(url, target):
-    if target.exists() and target.stat().st_size:
-        return target.read_bytes()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent':'Decky-Eclipse-Audit/0.2'}), timeout=60) as r:
-        raw = r.read()
-    target.write_bytes(raw)
-    return raw
+sys.path.insert(0, str(ROOT))
+from eclipse import BLOCKED_SLUGS, FILE_HOST, SOURCE, open_url, parse_catalog
 
 
 def catalog():
-    page = fetch('https://www.steamdeckbase.org/optimization', OUT / 'catalog.html').decode('utf8')
+    with open_url(SOURCE, 'steamdeckbase.org', {'Cache-Control':'no-cache'}) as response:
+        raw = response.read(8 * 1024**2 + 1)
+    if len(raw) > 8 * 1024**2:
+        raise ValueError('Catalog too large')
+    page = raw.decode('utf8')
+    expected = {item['slug'] for item in parse_catalog(page)}
+    stream = []
+    for payload in re.findall(r'self\.__next_f\.push\((.*?)\)</script>', page, re.S):
+        part = json.loads(payload)
+        if len(part)>1 and part[0]==1 and isinstance(part[1],str):
+            stream.append(part[1])
+    stream = ''.join(stream)
     decoder = json.JSONDecoder()
     items = {}
-    for s in re.findall(r'self\.__next_f\.push\((.*?)\)</script>', page, re.S):
-        v = json.loads(s)
-        if len(v)<2 or not isinstance(v[1], str):
-            continue
-        for m in re.finditer(r'\{"id":', v[1]):
-            try:
-                obj, _ = decoder.raw_decode(v[1][m.start():])
-                if obj.get('slug') and obj.get('modFileUrl') and obj.get('type')=='ready':
-                    items[obj['slug']] = obj
-            except ValueError:
-                pass
+    for match in re.finditer(r'\{"id":',stream):
+        item, _ = decoder.raw_decode(stream,match.start())
+        slug = item.get('slug')
+        if slug in expected and 'modFileUrl' in item and item.get('status')=='published':
+            if not re.fullmatch('[a-z0-9-]+',slug):
+                raise ValueError('Invalid catalog slug')
+            items[slug] = item
+    if set(items)!=expected:
+        raise ValueError('Partial catalog')
+    (OUT/'catalog.html').write_bytes(raw)
     (OUT/'items.json').write_text(json.dumps(list(items.values()),ensure_ascii=False,indent=2),encoding='utf8')
-    return list(items.values())
+    return [item for slug,item in items.items() if item['modFileUrl'] and slug not in BLOCKED_SLUGS]
 
 
 def texts(node):
@@ -61,20 +66,23 @@ def archive(item):
     slug = item['slug']
     folder = OUT / slug
     folder.mkdir(exist_ok=True)
-    (folder/'instructions.txt').write_text(''.join(texts(item.get('bodyEn') or item['body'])),encoding='utf8')
+    (folder/'instructions.txt').write_text(''.join(texts(item.get('bodyEn') or item.get('body', {}))),encoding='utf8')
     target = folder / 'payload.rar'
     for attempt in range(3):
         try:
             # Resume completed downloads; use a separate partial name until EOF.
-            if not target.exists():
+            metadata = folder/'archive.json'
+            previous = json.loads(metadata.read_bytes()) if metadata.exists() else {}
+            if not target.exists() or previous.get('url') != item['modFileUrl'] or (
+                    item.get('modFileSize') and target.stat().st_size != item['modFileSize']):
                 partial = folder/'payload.part'
-                with urllib.request.urlopen(item['modFileUrl'], timeout=60) as r, open(partial,'wb') as f:
+                with open_url(item['modFileUrl'], FILE_HOST) as r, open(partial,'wb') as f:
                     expected = int(r.headers.get('Content-Length',0))
                     total = 0
                     while chunk := r.read(1024*1024):
                         total += len(chunk)
                         f.write(chunk)
-                if expected and total != expected:
+                if (expected and total != expected) or (item.get('modFileSize') and total != item['modFileSize']):
                     raise ValueError('Incomplete response')
                 partial.replace(target)
             result = subprocess.run([str(BZ),'l',str(target)],capture_output=True)

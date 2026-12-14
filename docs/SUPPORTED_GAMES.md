@@ -1,4 +1,4 @@
-# 자동 설치 지원 게임 59개 · 배포본 61개
+# 자동 설치 지원 게임 58개 · 배포본 60개
 
 모든 항목에 자동 다운로드·압축 해제·백업·적용·원상 복구 규칙이 있습니다. 지원 버전과 제작자의 조건은 아래를 확인하세요. 실제 Steam Deck 게임 플레이 호환성은 별도로 확인해야 합니다.
 
@@ -8,7 +8,7 @@
 | Alan Wake 2 | 비 Steam 바로가기 | 1.2.8 | 1 | Alan Wake 2 |
 | Aphelion | 1966410 | 22817886 | 1 | Aphelion |
 | Avowed | 2457220 | 21896425 | 1 | Avowed |
-| Black Myth: Wukong | 2358720 | 21393610 | 2 | For Licence/Black Myth Wukong |
+| Black Myth: Wukong | 2358720 | 21393610 | 2 | Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026/For Licence/Black Myth Wukong |
 | Burnout Paradise Remastered | 1238080 | Pirated copy of the game, version - 1.0.0.0 | 3 | Burnout Paradise Remastered |
 | Carmageddon: Rogue Shift | 1712100 | 22096863 | 4 | Carmageddon Rogue Shift |
 | Clair Obscur: Expedition 33 | 1903340 | 23765773 | 8 | Clair Obscur Expedition 33 |
@@ -35,7 +35,6 @@
 | METAL GEAR SOLID Δ: SNAKE EATER | 2417610 | 21521628 | 8 | Metal Gear Solid Delta Snake Eater |
 | MindsEye | 3265250 | 21757906 | 2 | MindsEye |
 | Mortal Kombat 1 | 1971870 | 17941244 | 6 | Mortal Kombat 1 |
-| Need For Speed Heat | 1222680 | 10351341 | 5 | Need For Speed Heat |
 | Need for Speed Most Wanted (2012) | 1262560 | Pirated copy, version - 1.5.0.0 | 1489 | Lite Version/Need for Speed Most Wanted |
 | NINJA GAIDEN 2 Black | 3287520 | 17251493 | 2 | For Linence/NINJA GAIDEN 2 Black |
 | Nobody Wants to Die | 1939970 | 1.0.1.0.46.065 | 4 | Nobody Wants to Die |
@@ -65,6 +64,12 @@
 | Vampire: The Masquerade — Bloodlines 2 | 532790 | 21718394 | 1 | Vampire The Masquerade Bloodlines 2 |
 | Wreckfest 2 | 1203190 | 22265154 | 1038 | Wreckfest 2 |
 | WUCHANG: Fallen Feathers | 2277560 | 20781879 | 5 | v1/For License/Wuchang Fallen Feathers |
+
+## 별도 상태
+
+- 니드 포 스피드 히트는 보안 경고로 신규 설치 보류 중입니다. 기존 설치 기록의 복구는 지원합니다.
+- 드래곤 에이지 베일가드는 다운로드 링크를 기다리고 있습니다.
+- 던워커, 스토커 2, 스파이더맨 2, 고딕 1 리메이크는 홈페이지 설명의 빌드가 배포 파일과 달라 파일을 확인한 빌드를 표시합니다.
 
 ## 게임별 안내
 
@@ -103,11 +108,6 @@
 ### Mafia The Old Country
 
 - 정품 Steam Deck 프리셋입니다. 제작자는 NPC 감소로 일부 진행 문제가 생길 수 있다고 안내합니다. 문제가 생기면 원상 복구하세요.
-
-### Need For Speed Heat
-
-- CryptBase.dll을 Proton 프리픽스에도 설치합니다. 프리픽스가 없으면 게임을 한 번 실행한 뒤 종료하세요.
-- 제작자는 정품에서 작동하지 않을 수 있다고 안내합니다. 파일 자동 적용과 실제 게임 호환성은 별개입니다.
 
 ### Need for Speed Most Wanted (2012)
 

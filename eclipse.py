@@ -17,6 +17,12 @@ SOURCE = 'https://steamdeckbase.org/optimization'
 RECIPES_URL = 'https://raw.githubusercontent.com/sunim87/decky-eclipse/main/recipes.json'
 FILE_HOST = 'file.steamdeckbase.org'
 LIMIT = 16 * 1024**3
+BLOCKED_SLUGS = {
+    'need-for-speed-heat': '설치 보류 · 배포본에서 보안 경고가 발생했습니다. 기존 설치는 원상 복구할 수 있습니다.',
+}
+BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
+BLOCKED_APPID = '1222680'
+REFRESH_VERSION = '0.2.8'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -60,25 +66,28 @@ def is_steam_tool(name, root):
     return any(re.fullmatch(pattern, name, re.I) for pattern in patterns) or (Path(root)/'compatibilitytool.vdf').is_file()
 
 
-def match_mod(game, items):
-    downloadable = [i for i in items if i.get('modFileUrl')]
-    items = [i for i in downloadable if i.get('type', 'ready') == 'ready' or i.get('approved_type')]
-    by_id = [i for i in items if i.get('appid') == game['appid']]
-    exact = [i for i in by_id if game.get('build') in i.get('builds', [])]
-    if len(exact) == 1:
-        return exact[0]
-    superseded = {i.get('supersedes') for i in by_id if i.get('supersedes')}
-    by_id = [i for i in by_id if i['slug'] not in superseded]
-    if len(by_id) == 1:
-        return by_id[0]
+def match_variants(game, items):
+    """All matching releases. A title match must never override another Steam AppID."""
+    items = [i for i in items if i.get('type', 'ready') in ('ready', 'other', 'third_party')]
+    shortcut = game.get('source') == 'shortcut'
+    matches = [] if shortcut else [i for i in items if i.get('appid') == game['appid']]
     keys = {game_key(game['name'])}
     if game.get('path'):
         keys.add(game_key(Path(game['path']).name))
     keys.discard('')
-    matches = [i for i in items if keys.intersection((game_key(i['title']), game_key(i['slug'])))]
     if not matches:
-        matches = [i for i in downloadable if i.get('type') == 'other' and game_key(i['title']) in keys]
-    return matches[0] if len(matches) == 1 else None
+        matches = [i for i in items if (shortcut or not i.get('appid') and not i.get('shortcut_only')) and
+                   keys.intersection((game_key(i['title']), game_key(i['slug'])))]
+        if len({i.get('appid') for i in matches if i.get('appid')}) > 1:
+            return []
+    superseded = {i.get('supersedes') for i in matches if i.get('supported', True)}
+    return sorted(matches, key=lambda i: (
+        game.get('build') not in i.get('builds', []),
+        not i.get('supported', True), i['slug'] in superseded, i['slug']))
+
+
+def match_mod(game, items):
+    return next(iter(match_variants(game, items)), None)
 
 
 def save(path, value):
@@ -114,28 +123,43 @@ def inside(root, rel, allow_leaf_link=False):
 def parse_catalog(page):
     """Read Next.js server-rendered props, without executing site JavaScript."""
     chunks = []
-    for payload in re.findall(r'self\.__next_f\.push\((.*?)\)</script>', page, re.S):
+    payloads = re.findall(r'self\.__next_f\.push\((.*?)\)</script>', page, re.S)
+    if len(payloads) != page.count('self.__next_f.push('):
+        raise ValueError('배포 목록 수신이 중단되었습니다.')
+    for payload in payloads:
         try:
             v = json.loads(payload)
-            if len(v) > 1 and isinstance(v[1], str):
+            if len(v) > 1 and v[0] == 1 and isinstance(v[1], str):
                 chunks.append(v[1])
-        except (ValueError, TypeError):
-            continue
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError('배포 목록 조각이 손상되었습니다.') from exc
     decoder = json.JSONDecoder()
     items = {}
-    for chunk in chunks:
-        for match in re.finditer(r'\{"id":', chunk):
-            try:
-                obj, _ = decoder.raw_decode(chunk[match.start():])
-                if obj.get('slug') and 'modFileUrl' in obj and obj.get('status') == 'published':
-                    items[obj['slug']] = {k: obj.get(k) for k in (
-                        'slug', 'title', 'type', 'gameVersionEn', 'modFileUrl',
-                        'modFileName', 'modFileSize', 'updatedAt')}
-            except (ValueError, TypeError):
-                continue
-    if not items:
+    # Next.js may split a single JSON object anywhere, even in a key or a URL.
+    stream = ''.join(chunks)
+    for match in re.finditer(r'\{"id":', stream):
+        obj, _ = decoder.raw_decode(stream, match.start())
+        if obj.get('slug') and 'modFileUrl' in obj and obj.get('status') == 'published':
+            items[obj['slug']] = {k: obj.get(k) for k in (
+                'slug', 'title', 'type', 'gameVersionEn', 'modFileUrl',
+                'modFileName', 'modFileSize', 'updatedAt')}
+    return sorted(validate_catalog(list(items.values())), key=lambda x: x['title'].lower())
+
+
+def validate_catalog(items):
+    if not isinstance(items, list) or not items:
         raise ValueError('사이트의 목록 형식이 바뀌었거나 목록이 비어 있습니다.')
-    return sorted(items.values(), key=lambda x: x['title'].lower())
+    seen = set()
+    for item in items:
+        if (not isinstance(item, dict) or not isinstance(item.get('slug'), str) or
+                not item['slug'] or item['slug'] in seen or not isinstance(item.get('title'), str)
+                or not item['title'] or 'modFileUrl' not in item
+                or item.get('gameVersionEn') is not None and not isinstance(item['gameVersionEn'], str)
+                or item['modFileUrl'] is not None and not isinstance(item['modFileUrl'], str)
+                or item.get('modFileSize') is not None and type(item['modFileSize']) is not int):
+            raise ValueError('배포 목록 항목이 손상되었습니다.')
+        seen.add(item['slug'])
+    return items
 
 
 class TrustedRedirect(urllib.request.HTTPRedirectHandler):
@@ -221,6 +245,19 @@ def fetch_json(url, host, parse):
     return parse(raw.decode('utf8'))
 
 
+def allowed_recipes(recipes):
+    """Safety checks apply to bundled, cached and fresh rules, including pre-0.2.8 feeds."""
+    allowed = {}
+    for slug, rule in recipes.items():
+        if (slug in BLOCKED_SLUGS or rule.get('appid') == BLOCKED_APPID or
+                any(asset.get('sha256') == BLOCKED_HASH for asset in [rule] + rule.get('extras', []))):
+            continue
+        if slug == 'dying-light-the-beast' and not rule.get('anchors') and not rule.get('anchor_dirs'):
+            rule = dict(rule, anchor_dirs=['ph_ft/source', 'ph_ft/work/bin/x64'])
+        allowed[slug] = rule
+    return allowed
+
+
 class EclipseManager:
     def __init__(self, plugin, settings, runtime, home):
         self.plugin, self.settings, self.runtime, self.home = map(Path, (plugin, settings, runtime, home))
@@ -228,13 +265,24 @@ class EclipseManager:
         self.runtime.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
         self.progress = {'phase': 'idle', 'message': '대기 중', 'percent': 0, 'appid': None}
-        self.recipes = json.loads((self.plugin / 'recipes.json').read_text(encoding='utf8'))
+        try:
+            self.recipes = allowed_recipes(json.loads((self.plugin / 'recipes.json').read_text(encoding='utf8')))
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
+            self.recipes = {}  # A missing bundle should not block journal-based recovery.
         self.recipe_cache = self.settings / 'recipes-v1.json'
-        if self.recipe_cache.is_file():
+        self.refresh_marker = self.settings / 'refresh-version.json'
+        try:
+            self.refreshed = json.loads(self.refresh_marker.read_text(encoding='utf8')) == REFRESH_VERSION
+        except (OSError, ValueError):
+            self.refreshed = False
+        # An older plugin's cache may point at withdrawn archives. Start with the
+        # new bundle and refresh once before relying on persisted data again.
+        self.use_catalog_cache = self.refreshed
+        if self.refreshed:
             try:
-                self.recipes = validate_recipes(json.loads(self.recipe_cache.read_text(encoding='utf8')))
-            except (OSError, ValueError, TypeError, KeyError, AttributeError):
-                pass
+                self.recipes = allowed_recipes(validate_recipes(json.loads(self.recipe_cache.read_text(encoding='utf8'))))
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                self.refreshed = False
 
     def status(self):
         return dict(self.progress)
@@ -256,120 +304,208 @@ class EclipseManager:
 
     def catalog(self, refresh=False):
         cache = self.settings / 'catalog-v2.json'
-        error = None
+        errors = []
         if refresh:
-            errors = []
             if self.lock.acquire(blocking=False):
                 try:
                     try:
                         recipes = fetch_json(RECIPES_URL, 'raw.githubusercontent.com',
                                              lambda raw: validate_recipes(json.loads(raw)))
+                        recipes = allowed_recipes(recipes)
                         save(self.recipe_cache, recipes)
                         self.recipes = recipes
                     except Exception:
                         errors.append('저장된 설치 규칙을 사용합니다.')
                     try:
-                        save(cache, fetch_json(SOURCE, 'steamdeckbase.org', parse_catalog))
+                        items = validate_catalog(fetch_json(SOURCE, 'steamdeckbase.org', parse_catalog))
+                        save(cache, items)
+                        self.use_catalog_cache = True
                     except Exception:
                         errors.append('저장된 배포 목록을 사용합니다.')
+                    if not errors:
+                        try:
+                            save(self.refresh_marker, REFRESH_VERSION)
+                            self.refreshed = True
+                        except OSError:
+                            errors.append('갱신 기록을 저장하지 못했습니다.')
                 finally:
                     self.lock.release()
             else:
                 errors.append('설치 또는 복구가 끝난 뒤 다시 시도하세요.')
-            error = ' '.join(errors) or None
-        path = cache if cache.exists() else self.plugin / 'catalog.json'
-        items = json.loads(path.read_text(encoding='utf8'))
+        items = None
+        if self.use_catalog_cache:
+            try:
+                items = validate_catalog(json.loads(cache.read_text(encoding='utf8')))
+            except (OSError, ValueError, RecursionError):
+                errors.append('배포 목록 캐시를 읽을 수 없어 동봉 목록을 사용합니다.')
+                self.refreshed = False
+        if items is None:
+            try:
+                items = validate_catalog(json.loads((self.plugin / 'catalog.json').read_text(encoding='utf8')))
+            except (OSError, ValueError, RecursionError):
+                errors.append('배포 목록을 읽을 수 없습니다. 설치 기록을 이용한 복구만 가능합니다.')
+                items = []
         for item in items:
             recipe = self.recipes.get(item['slug'])
+            item['blocked_reason'] = BLOCKED_SLUGS.get(item['slug'])
             item_type = item.get('type', 'ready')
             if item_type == 'third_party':
                 item_type = 'other'
                 item['type'] = item_type
             item['approved_type'] = bool(recipe and item_type == recipe.get('approved_type', 'ready'))
-            item['supported'] = bool(recipe and recipe['url'] == item['modFileUrl'] and item['approved_type']
+            item['supported'] = bool(not item['blocked_reason'] and recipe and recipe['url'] == item['modFileUrl'] and item['approved_type']
                                      and (item.get('modFileSize') is None or recipe.get('size') == item['modFileSize']))
-            item['appid'] = recipe['appid'] if recipe else None
+            item['appid'] = BLOCKED_APPID if item['blocked_reason'] else recipe['appid'] if recipe else None
+            item['shortcut_only'] = bool(recipe and not recipe['appid'])
             item['builds'] = recipe.get('builds', []) if recipe else []
             item['supersedes'] = recipe.get('supersedes') if recipe else None
             item['page'] = SOURCE + '/' + item['slug']
-        return {'items': items, 'error': error, 'cached': not refresh or bool(error)}
+        return {'items': items, 'error': ' '.join(errors) or None, 'cached': not refresh or bool(errors),
+                'needs_refresh': not self.refreshed}
 
-    def games(self):
-        from steamdata import shortcuts
-        steam = self.home / '.local/share/Steam'
-        if not steam.exists():
-            steam = self.home / '.steam/steam'
+    def _installed_games(self):
+        from steamdata import shortcuts, steam_root
+        steam = steam_root(self.home)
         libraries = {steam}
         vdf = steam / 'steamapps/libraryfolders.vdf'
         if vdf.exists():
-            for p in re.findall(r'"path"\s*"([^"\n]+)"', vdf.read_text(encoding='utf8')):
-                libraries.add(Path(p.replace('\\\\', '\\')))
-        games = []
-        for lib in libraries:
-            for manifest in (lib / 'steamapps').glob('appmanifest_*.acf'):
-                data = dict(re.findall(r'"([^"\n]+)"\s*"([^"\n]*)"', manifest.read_text(encoding='utf8')))
-                if not all(data.get(k) for k in ('appid', 'installdir', 'name', 'buildid')):
+            try:
+                for p in re.findall(r'"path"\s*"([^"\n]+)"', vdf.read_text(encoding='utf8')):
+                    path = Path(p.replace('\\\\', '\\'))
+                    if path.is_absolute():
+                        libraries.add(path)
+            except (OSError, ValueError):
+                pass  # An unreadable library index should not hide internal storage.
+        games = {}
+        for lib in sorted(libraries):
+            try:
+                manifests = list((lib / 'steamapps').glob('appmanifest_*.acf'))
+            except OSError:
+                continue
+            for manifest in manifests:
+                try:
+                    data = dict(re.findall(r'"([^"\n]+)"\s*"([^"\n]*)"', manifest.read_text(encoding='utf8')))
+                    if not all(data.get(k) for k in ('appid', 'installdir', 'name', 'buildid')):
+                        continue
+                    appid = data['appid']
+                    if not appid.isdigit() or manifest.stem != 'appmanifest_' + appid:
+                        continue
+                    root = inside(lib / 'steamapps/common', data['installdir'])
+                    if root.is_dir() and not is_steam_tool(data['name'], root):
+                        games[appid] = dict(appid=appid, name=data['name'], build=data['buildid'],
+                                            path=str(root), source='steam')
+                except (OSError, ValueError, RuntimeError):
+                    continue  # One broken manifest or unavailable external library.
+        try:
+            for game in shortcuts(self.home):
+                appid = game['appid']
+                if appid.isdigit() and appid not in games and not is_steam_tool(game['name'], game['path']):
+                    games[appid] = dict(game, shortcut_root=game['path'])
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+        return games.values()
+
+    def _shortcut_path(self, game, recipe, state):
+        candidate = Path(game['shortcut_root'])
+        possible = [p for p in [candidate, *list(candidate.parents)[:4]]
+                    if p != p.parent and p != self.home]
+        if state:
+            # Restore to the recorded root only when it still belongs to the
+            # same shortcut. Older journals have no raw shortcut_root.
+            if state.get('shortcut_root', str(candidate)) != str(candidate):
+                return None
+            return next((str(p) for p in possible if str(p) == state.get('root')), None)
+        if recipe:
+            for path in possible:
+                try:
+                    if (all(inside(path, a).is_file() for a in recipe.get('anchors', []))
+                            and all(inside(path, a).is_dir() for a in recipe.get('anchor_dirs', []))):
+                        return str(path)
+                except (OSError, ValueError, RuntimeError):
                     continue
-                root = inside(lib / 'steamapps/common', data['installdir'])
-                if is_steam_tool(data['name'], root):
-                    continue
-                if root.is_dir():
-                    state = self.journal(data['appid'])
-                    games.append(dict(appid=data['appid'], name=data['name'], build=data['buildid'],
-                                      path=str(root), installed=state.exists(), source='steam'))
-        games.extend(g for g in shortcuts(self.home) if g['appid'] not in {x['appid'] for x in games}
-                     and not is_steam_tool(g['name'], g['path']))
+        return str(candidate)
+
+    def _describe(self, game, mod, state, installed, broken):
+        game = dict(game)
+        recipe = self.recipes.get(mod['slug']) if mod else None
+        if game.get('source') == 'shortcut':
+            game['path'] = self._shortcut_path(game, recipe, state)
+        mismatch = bool(recipe and recipe.get('builds') and game['source'] != 'shortcut'
+                        and game['build'] not in recipe['builds'])
+        blocked = mod.get('blocked_reason') if mod else None
+        if game['appid'] == BLOCKED_APPID or state.get('slug') in BLOCKED_SLUGS:
+            blocked = BLOCKED_SLUGS['need-for-speed-heat']
+        if broken:
+            blocked = '설치 기록을 읽을 수 없습니다. 백업을 보존했습니다.'
+        can_install = bool(mod and mod['supported'] and recipe and not blocked)
+        if blocked:
+            reason = blocked
+        elif not mod:
+            reason = '배포 목록에서 이 게임의 ECLIPSE 모드를 찾지 못했습니다.'
+        elif not mod.get('modFileUrl'):
+            reason = '배포 사이트에 다운로드 링크가 아직 없습니다.'
+        elif not mod['supported']:
+            reason = '새 배포본의 설치 규칙을 검증 중입니다. 나중에 배포 목록을 새로고침하세요.'
+        elif mismatch:
+            reason = '설치된 빌드와 지원 빌드가 다릅니다. 지원 빌드: ' + ', '.join(recipe['builds'])
+        else:
+            reason = '자동 다운로드 및 설치를 지원합니다.'
+        notes = list(recipe.get('notes', [])) if recipe else []
+        if recipe and recipe.get('builds'):
+            listed = re.findall(r'\bbuild\s*[-: ]+\s*(\d+)', mod.get('gameVersionEn') or '', re.I)
+            if listed and not set(listed).intersection(recipe['builds']):
+                notes.append('사이트 설명의 빌드와 다릅니다. 검증한 압축 파일의 지원 빌드를 표시합니다.')
+        game.update(installed=installed, launch_required=bool(recipe and recipe.get('launch')),
+                    launch_pending=(state.get('phase') == 'restore_launch_pending' or
+                                    state.get('phase') == 'install_launch_pending' and not blocked),
+                    notes=notes, blocked_reason=blocked,
+                    download_size=sum(a.get('size',0) for a in ([recipe]+recipe.get('extras',[]))) if recipe else 0,
+                    mod_available=bool(mod and not blocked), build_mismatch=mismatch,
+                    mod_slug=mod['slug'] if mod else None, mod_title=mod['title'] if mod else None,
+                    mod_version=(recipe or {}).get('version') or (mod or {}).get('gameVersionEn'),
+                    can_install=can_install, verification_pending=bool(mod and not can_install and not blocked),
+                    support_reason=reason)
+        return game
+
+    def games(self):
         items = self.catalog()['items']
-        for game in games:
-            mod = match_mod(game, items)
-            recipe = self.recipes.get(mod['slug']) if mod else None
-            if game.get('source') == 'shortcut' and recipe:
-                anchors = recipe.get('anchors', []) + recipe.get('anchor_dirs', [])
-                if anchors:
-                    candidate = Path(game['path'])
-                    for possible in [candidate, *list(candidate.parents)[:4]]:
-                        if possible == possible.parent or possible == self.home:
-                            continue
-                        if all(inside(possible, a).exists() for a in anchors):
-                            game['path'] = str(possible)
-                            break
-            build_mismatch = bool(mod and recipe and recipe.get('builds') and game.get('source')!='shortcut'
-                                  and game['build'] not in recipe['builds'])
-            can_install = bool(mod and mod['supported'] and recipe)
-            if not mod:
-                reason = '배포 목록에서 이 게임의 ECLIPSE 모드를 찾지 못했습니다.'
-            elif not mod['supported']:
-                reason = '새 배포본의 설치 규칙을 검증 중입니다. 나중에 배포 목록을 새로고침하세요.'
-            elif build_mismatch:
-                reason = '설치된 빌드와 지원 빌드가 다릅니다. 지원 빌드: ' + ', '.join(recipe['builds'])
-            else:
-                reason = '자동 다운로드 및 설치를 지원합니다.'
-            state_path = self.journal(game['appid'])
-            state = json.loads(state_path.read_text(encoding='utf8')) if state_path.exists() else {}
-            notes = list(recipe.get('notes', [])) if recipe else []
-            if can_install:
+        result = []
+        for game in self._installed_games():
+            journal = self.journal(game['appid'])
+            state, installed, broken = {}, False, False
+            try:
+                if journal.exists():
+                    installed = True
+                    state = json.loads(journal.read_text(encoding='utf8'))
+                    if (not isinstance(state, dict) or not isinstance(state.get('root'), str)
+                            or not isinstance(state.get('slug', ''), str)):
+                        raise ValueError('Invalid journal')
+            except (OSError, ValueError, RecursionError):
+                state, broken = {}, True
+            matches = match_variants(game, items)
+            if state.get('slug'):
+                matches.sort(key=lambda item: item['slug'] != state['slug'])
+            variants = [self._describe(game, m, state, installed, broken) for m in matches or [None]]
+            if variants[0]['can_install']:
                 for item in items:
-                    if (item is not mod and not item['supported'] and item.get('modFileUrl')
-                            and item.get('type') in ('ready', 'other')
-                            and game_key(item['title']) == game_key(mod['title'])):
-                        notes.append(f"새 배포본 {item.get('gameVersionEn') or ''} · 검증 대기")
-            game.update(installed=state_path.exists(), launch_required=bool(recipe and recipe.get('launch')),
-                        launch_pending=state.get('phase') in ('install_launch_pending', 'restore_launch_pending'),
-                        notes=notes,
-                        download_size=sum(a.get('size',0) for a in ([recipe]+recipe.get('extras',[]))) if recipe else 0,
-                        mod_available=bool(mod), build_mismatch=build_mismatch, mod_slug=mod['slug'] if mod else None,
-                        mod_title=mod['title'] if mod else None,
-                        mod_version=recipe.get('version',mod.get('gameVersionEn')) if recipe and mod else mod.get('gameVersionEn') if mod else None,
-                        can_install=can_install, verification_pending=bool(mod and not can_install), support_reason=reason)
-        return sorted(games, key=lambda g: (not g['mod_available'], g['name'].lower()))
+                    if (item not in matches and not item['supported'] and item.get('modFileUrl')
+                            and not item.get('appid') and game_key(item['title']) == game_key(variants[0]['mod_title'])):
+                        variants[0]['notes'].append(f"새 배포본 {item.get('gameVersionEn') or ''} · 검증 대기")
+            result.append(dict(variants[0], variants=variants if len(variants) > 1 else []))
+        return sorted(result, key=lambda g: (not g['mod_available'], g['name'].lower()))
 
     def journal(self, appid):
         if not str(appid).isdigit():
             raise ValueError('잘못된 Steam AppID입니다.')
         return self.settings / 'backups' / str(appid) / 'journal.json'
 
-    def game(self, appid):
-        return next((g for g in self.games() if g['appid'] == str(appid)), None)
+    def game(self, appid, slug=None):
+        game = next((g for g in self.games() if g['appid'] == str(appid)), None)
+        if not game or not game['path']:
+            return None
+        if slug is None or game['mod_slug'] == slug:
+            return game
+        return next((v for v in game['variants'] if v['mod_slug'] == slug), None)
 
     def stopped(self, appid, root):
         # Refuse writes while Steam reports the app running or Wine is executing its files.
@@ -390,6 +526,8 @@ class EclipseManager:
                 pass
 
     def download(self, recipe, target):
+        if recipe.get('sha256') == BLOCKED_HASH:
+            raise ValueError(BLOCKED_SLUGS['need-for-speed-heat'])
         start, end = getattr(self, 'download_window', (2, 65))
         self.update('download', '다운로드 중', start)
         expected = recipe.get('size', 0)
@@ -465,6 +603,8 @@ class EclipseManager:
         return shutil.which('7zz') or shutil.which('7z')
 
     def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False):
+        if slug in BLOCKED_SLUGS or str(appid) == BLOCKED_APPID:
+            return {'ok': False, 'error': BLOCKED_SLUGS['need-for-speed-heat']}
         if not self.lock.acquire(blocking=False):
             return {'ok': False, 'error': '다른 작업이 진행 중입니다.'}
         try:
@@ -490,20 +630,24 @@ class EclipseManager:
 
     def launch_task(self, appid=None):
         from operations import pending_launch
-        return pending_launch(self, appid)
+        task = pending_launch(self, appid)
+        if task and task['phase'] == 'install_launch_pending' and (
+                task.get('slug') in BLOCKED_SLUGS or task['appid'] == BLOCKED_APPID):
+            return None  # A previous version left options for a suspended mod.
+        return task
 
-    def finish_launch(self, appid):
+    def finish_launch(self, appid, task_id=None, phase=None):
         from operations import finish_launch
         with self.lock:
-            return finish_launch(self, str(appid))
+            return finish_launch(self, str(appid), task_id, phase)
 
     def fail_launch(self, message):
         self.update('error', message)
         return {'ok': False, 'error': message}
 
-    def read_launch_options(self, appid):
+    def read_launch_options(self, appid, account_id=None):
         from steamdata import launch_options
-        return launch_options(self.home, str(appid))
+        return launch_options(self.home, str(appid), account_id)
 
 
 def sys_platform_linux():

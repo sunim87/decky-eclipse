@@ -5,7 +5,7 @@ import struct
 import zlib
 
 
-def text_vdf(text):
+def text_vdf(text, strict=False):
     tokens = re.finditer(r'"((?:[^"\\]|\\.)*)"|([{}])|//[^\n]*', text)
     root = {}; stack = [root]; key = None
     for token in tokens:
@@ -18,8 +18,12 @@ def text_vdf(text):
                 stack[-1][key] = value; key = None
         elif brace == '{':
             child = {}; stack[-1][key or ''] = child; stack.append(child); key = None
+        elif strict and (len(stack) == 1 or key is not None):
+            raise ValueError('Invalid Steam configuration')
         elif brace == '}' and len(stack) > 1:
             stack.pop(); key = None
+    if strict and (len(stack) != 1 or key is not None):
+        raise ValueError('Incomplete Steam configuration')
     return root
 
 
@@ -70,9 +74,11 @@ def config_files(home, name):
                   key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def shortcuts(home):
+def shortcuts(home, account_id=None):
     found = {}
-    for file in config_files(home, 'shortcuts.vdf'):
+    files = config_files(home, 'shortcuts.vdf') if account_id is None else [
+        steam_root(home)/'userdata'/str(account_id)/'config/shortcuts.vdf']
+    for file in files:
         try:
             values = binary_vdf(file.read_bytes()).get('shortcuts', {})
             for item in values.values():
@@ -95,19 +101,23 @@ def shortcuts(home):
     return list(found.values())
 
 
-def launch_options(home, appid):
-    # Reading the newest account's record is a fallback for Steam clients without a getter.
-    for file in config_files(home, 'localconfig.vdf'):
-        try:
-            node = text_vdf(file.read_text(encoding='utf8'))
-            for key in ('userlocalconfigstore','software','valve','steam','apps'):
-                node = node.get(key, {})
-            if str(appid) in node:
-                return node[str(appid)].get('launchoptions', '')
-        except (OSError, AttributeError, UnicodeError):
-            continue
-    for game in shortcuts(home):
-        if game['appid'] == str(appid):
-            return game['shortcut_launch']
-    # An existing localconfig with no app entry represents no configured options.
-    return '' if config_files(home, 'localconfig.vdf') else None
+def launch_options(home, appid, account_id=None):
+    """Never infer the active user from a file timestamp or another account."""
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', str(account_id)) or int(account_id) > 0xffffffff:
+        return None
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', str(appid)):
+        return None
+    if int(appid) >= 0x80000000:
+        for game in shortcuts(home, account_id):
+            if game['appid'] == str(appid):
+                return game['shortcut_launch']
+        return None
+    file = steam_root(home)/'userdata'/str(account_id)/'config/localconfig.vdf'
+    try:
+        node = text_vdf(file.read_text(encoding='utf8'), strict=True)
+        for key in ('userlocalconfigstore','software','valve','steam','apps',str(appid)):
+            node = node[key]
+        value = node.get('launchoptions', None)
+        return value if isinstance(value, str) else None
+    except (OSError, AttributeError, ValueError, KeyError, TypeError):
+        return None
