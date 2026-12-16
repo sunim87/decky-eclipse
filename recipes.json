@@ -9319,7 +9319,7 @@
   "reanimal": {
     "appid": "2129530",
     "builds": [
-      "21746371"
+      "24819707"
     ],
     "payload": "16-10/Reanimal",
     "files": [
@@ -9335,14 +9335,14 @@
     "anchor_dirs": [
       "Everholm/Content/Paks"
     ],
-    "unpacked_size": 164606750,
-    "version": "354342, Build - 21746371",
+    "unpacked_size": 165140949,
+    "version": "368137, Build - 24819707",
     "notes": [
       "Steam Deck 화면에 맞는 16:10 프리셋을 설치합니다."
     ],
-    "sha256": "84578854c73aa7844c6e3f881c7fbef6920ff17b60fc5fa596edc4f5e6dfb893",
-    "size": 50536724,
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Reanimal_v354342_Graphics_Opt_Mod_17.02.2026.rar"
+    "sha256": "27840bab6c6e280fff707c38ffe369a8ed5c3ac81bc433f61daaebdecc06a565",
+    "size": 50691270,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Reanimal_v368137_Graphics_Opt_Mod_15.12.2026.rar"
   },
   "pacific-drive": {
     "appid": "1458140",

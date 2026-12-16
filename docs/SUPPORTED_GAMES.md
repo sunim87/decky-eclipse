@@ -39,7 +39,7 @@
 | NINJA GAIDEN 2 Black | 3287520 | 17251493 | 2 | For Linence/NINJA GAIDEN 2 Black |
 | Nobody Wants to Die | 1939970 | 1.0.1.0.46.065 | 4 | Nobody Wants to Die |
 | Pacific Drive | 1458140 | 21896301 | 2 | Pacific Drive |
-| Reanimal | 2129530 | 21746371 | 5 | 16-10/Reanimal |
+| Reanimal | 2129530 | 24819707 | 5 | 16-10/Reanimal |
 | RoboCop Rogue City | 1681430 | 22227522 | 8 | For Licence/RoboCop Rogue City |
 | Robocop Rogue City Unfinished Business | 3527760 | 19527669 | 5 | For Licence/Robocop Rogue City Unfinished Business |
 | S.T.A.L.K.E.R. 2 Heart of Chornobyl | 1643320 | 26123434 | 11 | S.T.A.L.K.E.R. 2 Heart of Chornobyl |
