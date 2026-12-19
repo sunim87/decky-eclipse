@@ -11561,15 +11561,15 @@
       "AlanWake2.exe"
     ],
     "anchor_dirs": [],
-    "unpacked_size": 62026752,
-    "version": "1.2.8",
+    "unpacked_size": 61416960,
+    "version": "1.2.11",
     "notes": [
       "Steam에 추가한 비 Steam 게임 바로가기도 인식합니다. 바로가기 이름은 Alan Wake 2, 실행 파일은 실제 AlanWake2.exe로 지정하세요.",
       "Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요."
     ],
-    "sha256": "e8696b8c26c2972302869fd2c837fc95260035430f580312d87591def23855f6",
-    "size": 14773650,
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Alan_Wake_2_v1.2.8_SteamDeck_Optimization_Mod_14.03.2025.rar"
+    "sha256": "840556af710bd853b6b3ae2d660de3e35fa92942f9a5b3692259ad68226a4ee7",
+    "size": 14742335,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Alan_Wake_2_v1.2.11_Graphics_Opt_Mod_18.12.2026.rar"
   },
   "optimizaciya-dlya-007-first-light": {
     "appid": "3768760",

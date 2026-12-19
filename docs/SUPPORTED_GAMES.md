@@ -5,7 +5,7 @@
 | 게임 | Steam AppID | 지원 빌드 또는 버전 | 파일 수 | 선택한 프리셋 |
 |---|---|---|---:|---|
 | 007 First Light | 3768760 | 23388781 | 4 | For Cracked/SSGI_Off/007 First Light |
-| Alan Wake 2 | 비 Steam 바로가기 | 1.2.8 | 1 | Alan Wake 2 |
+| Alan Wake 2 | 비 Steam 바로가기 | 1.2.11 | 1 | Alan Wake 2 |
 | Aphelion | 1966410 | 22817886 | 1 | Aphelion |
 | Avowed | 2457220 | 21896425 | 1 | Avowed |
 | Black Myth: Wukong | 2358720 | 21393610 | 2 | Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026/For Licence/Black Myth Wukong |
