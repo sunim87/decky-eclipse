@@ -75,6 +75,8 @@ const refreshed:boolean[]=[];
     return new Promise(resolve => { finish = resolve; });
   },
 };
+(globalThis as any).g_AccountID = 123;
+window.HTMLElement.prototype.scrollIntoView = () => {};
 const host = document.createElement('div');
 document.body.append(host);
 const root = createRoot(host);
@@ -97,6 +99,13 @@ assert.equal(red?.style.color, 'rgb(255, 136, 136)');
 const orange = [...host.querySelectorAll('span')].find(s => s.textContent === '● 빌드 다름');
 assert.equal(orange?.style.color, 'rgb(255, 180, 84)');
 assert.ok(host.textContent?.includes('빌드 다름 1개'));
+await click('지원 2');
+assert.ok(!host.textContent?.includes('Mismatch Game'));
+assert.ok(host.textContent?.includes('Supported Game'));
+await click('적용됨 1');
+assert.ok(host.textContent?.includes('Held Game'));
+assert.ok(!host.textContent?.includes('Supported Game'));
+await click('전체 6');
 await click('Supported Game');
 assert.ok(host.textContent?.includes('게임 설정'));
 assert.equal(button('모드 다운로드 및 설치').disabled, false);
@@ -219,6 +228,15 @@ await assert.rejects(syncLaunch('1'),/작업이 변경/);
 assert.equal(replaced,false);
 assert.equal(pendingTask?.task_id,'restore');
 
+// Same legacy task ID with changed options must not write.
+pendingTask=task;
+steam.Apps.GetAppLaunchOptions=async () => {
+  pendingTask={...task,options:'-different'};
+  return originalOptions;
+};
+await assert.rejects(syncLaunch('1'),/작업이 변경/);
+assert.equal(replaced,false);
+
 // A fast failure before the first poll still enables retry and restore.
 pendingTask=null;
 supportedGame.installed=false;
@@ -288,4 +306,10 @@ backend.read_launch_options=async (_appid:string,account:string|null)=>account==
 await assert.rejects(currentLaunchOptions('1'),/확인하지/);
 steam.WebChat={GetCurrentUserAccountID:async()=>123};
 assert.equal(await currentLaunchOptions('1'),'user');
+steam.WebChat={GetCurrentUserAccountID:async()=>456};
+backend.read_launch_options=async ()=>'another account';
+await assert.rejects(currentLaunchOptions('1'),/계정/);
+steam.WebChat={GetCurrentUserAccountID:async()=>123};
+backend.read_launch_options=async ()=>{(globalThis as any).g_AccountID=456;return 'stale';};
+await assert.rejects(currentLaunchOptions('1'),/계정/);
 console.log('UI PASS: first refresh, badges, variants, progress, confirmation, task IDs, readback, retry, remount, offline SD, active user');

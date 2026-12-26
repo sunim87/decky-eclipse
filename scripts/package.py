@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 version = json.loads((root / 'package.json').read_text(encoding='utf8'))['version']
 out = root.parent / f'Decky-Eclipse-v{version}.zip'
-names = ['main.py', 'eclipse.py', 'operations.py', 'steamdata.py', 'plugin.json', 'package.json', 'catalog.json',
+names = ['main.py', 'eclipse.py', 'operations.py', 'downloads.py', 'transfer.py', 'steamdata.py', 'plugin.json', 'package.json', 'catalog.json',
          'recipes.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']
 files = [root / p for p in names] + list((root / 'dist').glob('*')) + list((root / 'bin').glob('*')) + list((root / 'docs').glob('*')) + list((root / 'certs').glob('*'))
 assert (root / 'dist/index.js').is_file(), 'Build the frontend first'

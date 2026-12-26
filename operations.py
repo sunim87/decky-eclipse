@@ -95,6 +95,39 @@ def add_plan(plans, roots, source, scope, rel, action='write'):
     plans[key] = dict(source=source, scope=scope, path=key[1], action=action, target=target)
 
 
+def check_opti_files(root, plans):
+    targets = {p['target'].as_posix().casefold() for p in plans.values() if p['scope'] == 'game'}
+    checked = set()
+    for plan in plans.values():
+        if plan['scope'] != 'game':
+            continue
+        folder = plan['target'].parent
+        while folder not in checked and (folder == root or root in folder.parents):
+            checked.add(folder)
+            manifest = folder / '.decky-optiscaler.json'
+            try:
+                info = manifest.lstat()
+            except FileNotFoundError:
+                info = None
+            if info is not None:
+                if manifest.is_symlink() or not manifest.is_file() or info.st_size > 8*1024*1024:
+                    raise ValueError("OptiScaler 설치 기록을 확인하세요.")
+                try:
+                    data = json.loads(manifest.read_text(encoding="utf8"))
+                except (OSError, ValueError) as exc:
+                    raise ValueError("OptiScaler 설치 기록을 읽지 못했습니다.") from exc
+                if not isinstance(data, dict) or not isinstance(data.get("files"), list):
+                    raise ValueError("OptiScaler 설치 기록을 확인하세요.")
+                for name in [manifest.name, *data["files"], data.get("filename") or "OptiScaler.ini"]:
+                    if not isinstance(name, str) or not name:
+                        raise ValueError("OptiScaler 설치 기록을 확인하세요.")
+                    if (folder / name).as_posix().casefold() in targets:
+                        raise ValueError("OptiScaler와 같은 파일을 사용합니다. 다른 설치 파일명을 선택하세요: " + name)
+            if folder == root:
+                break
+            folder = folder.parent
+
+
 def validate_files(dest, asset):
     payload = inside(dest, asset['payload'])
     files = {f.relative_to(payload).as_posix():f for f in payload.rglob('*') if f.is_file()}
@@ -217,11 +250,13 @@ def wait_for_launch(path, state, phase):
     save(path, state)
 
 
-def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
+def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
     journal = None
     work = None
     wrote_journal = False
     backups_started = []
+    archives = []
+    assets = []
     try:
         manager.update('prepare', '게임 및 설치 조건 확인 중', 0, str(appid))
         recipe = manager.recipes.get(slug)
@@ -250,6 +285,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
             raise ValueError('RAR 압축 해제 도구를 찾을 수 없습니다.')
         assets = [recipe] + recipe.get('extras',[])
         plans = prepare_plans(assets, roots)
+        check_opti_files(root, plans)
         work = manager.runtime/'work'
         if work.exists():
             if work.is_symlink():
@@ -258,10 +294,13 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
         work.mkdir()
         total_download = sum(a.get('size',0) for a in assets)
         unpacked = sum(a.get('unpacked_size',a.get('size',0)*4) for a in assets)
-        if shutil.disk_usage(manager.runtime).free < total_download + unpacked + 64*1024**2:
+        # A verified .ready file is renamed into work on the same filesystem.
+        # Only uncached archives need space for parts and a second assembly copy.
+        missing = [a.get("size", 0) for a in assets if not manager.downloads._ready(a)]
+        required = sum(missing) + max(missing, default=0) + unpacked + 64*1024**2
+        if shutil.disk_usage(manager.runtime).free < required:
             raise ValueError('모드 다운로드와 압축 해제를 위한 공간이 부족합니다.')
         downloaded = 0
-        archives = []
         for n,asset in enumerate(assets):
             start=2+63*downloaded/max(total_download,1)
             downloaded += asset.get('size',0)
@@ -318,7 +357,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
                    build_mismatch_confirmed=mismatch and allow_build_mismatch is True,
                    created_dirs=[dict(scope=s,path=p) for s,p in sorted(created_dirs,key=lambda x:len(x[1]),reverse=True)])
         if recipe.get('launch'):
-            state.update(launch_before=launch_before,launch_after=merge_launch(launch_before,recipe['launch']))
+            state.update(launch_owner=owner, launch_spec=recipe['launch'], launch_before=launch_before,launch_after=merge_launch(launch_before,recipe['launch']))
         manager.stopped(appid,root)
         manager.update('backup','원본 파일 백업 중',80);copied=0
         for entry in entries:
@@ -332,6 +371,8 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
         for plan in plans.values():
             verify_target(roots, plan, plan['identity'])
         check_install(manager, game, slug, roots, recipe)
+        # An independent OptiScaler install can finish during download or backup.
+        check_opti_files(root, plans)
         save(journal,state);wrote_journal=True
         # Always recheck the first commit, then throttle full Steam scans.
         checked = float('-inf')
@@ -354,7 +395,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
                     checked = time.monotonic()
                 verify_target(roots, entry, plan['identity'])
                 os.chmod(tmp,entry['mode']);os.replace(tmp,target)
-        if state.get('launch_before')!=state.get('launch_after'):
+        if state.get('launch_spec'):
             wait_for_launch(journal, state, 'install_launch_pending')
             manager.update('launch','Steam 시작 옵션 적용 중',99)
             return {'ok':True,'launch_pending':True}
@@ -369,6 +410,17 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False):
                 rollback=' 원본으로 복구했습니다.'
             except Exception as recover:
                 rollback=' 복구가 필요합니다: '+str(recover)
+        # The work directory is disposable. Keep verified archives available
+        # for a retry after extraction, backup, or later asset failures.
+        for archive, asset in zip(archives, assets):
+            key = asset.get("sha256", "")
+            if not re.fullmatch("[a-f0-9]{64}", key):
+                continue
+            with suppress(OSError):
+                ready = manager.runtime / (key + ".ready")
+                if (not ready.exists() and not archive.is_symlink() and archive.is_file()
+                        and archive.stat().st_nlink == 1 and digest(archive) == key):
+                    archive.replace(ready)
         manager.update('error',str(exc)+rollback)
         return {'ok':False,'error':str(exc)+rollback}
     finally:
@@ -394,12 +446,20 @@ def check_restore(manager, appid, state, roots):
     return game.get('build')
 
 
-def restore(manager,appid,rollback=False):
+def restore(manager,appid,rollback=False,owner=None,revision=None):
     manager.update('restore_check','복구 파일 검사 중',0,str(appid))
     journal=manager.journal(appid)
     if not journal.exists():
         raise ValueError('복구할 백업이 없습니다.')
     state=json.loads(journal.read_text(encoding='utf8'))
+    if not rollback:
+        if state.get("launch_owner") is not None and state["launch_owner"] != owner:
+            raise ValueError("이클립스를 설치한 Steam 계정에서 복구하세요.")
+        if revision is not None and hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest() != revision:
+            raise ValueError("백업 내용이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+    if not rollback and state.get("phase") == "restore_launch_pending":
+        manager.update("launch", "Steam 시작 옵션 원상 복구 중", 99, str(appid))
+        return {"ok": True, "launch_pending": True}
     roots={k:Path(v) for k,v in state.get('roots',{'game':state['root']}).items()}
     if set(roots) - {'game', 'prefix'}:
         raise ValueError('지원하지 않는 백업 경로입니다.')
@@ -470,7 +530,7 @@ def restore(manager,appid,rollback=False):
         folder=inside(roots[scope],rel)
         if folder.is_dir() and not any(folder.iterdir()):
             folder.rmdir()
-    if not rollback and state.get('launch_before')!=state.get('launch_after'):
+    if not rollback and (state.get('launch_spec') or state.get('launch_before')!=state.get('launch_after')):
         wait_for_launch(journal, state, 'restore_launch_pending')
         manager.update('launch','Steam 시작 옵션 원상 복구 중',99)
         return {'ok':True,'launch_pending':True}
@@ -497,7 +557,7 @@ def pending_launch(manager, appid=None):
                 if str(state['appid']) != path.parent.name:
                     raise ValueError('시작 옵션 기록의 게임 ID가 다릅니다.')
                 return dict(appid=str(state['appid']),slug=state.get('slug'),options=state['launch_after'] if phase=='install_launch_pending' else state['launch_before'],
-                            allowed=[state['launch_before'],state['launch_after']],phase=phase,task_id=task_identity(state))
+                            owner=state.get('launch_owner'),spec=state.get('launch_spec'),allowed=[state['launch_before'],state['launch_after']],phase=phase,task_id=task_identity(state))
         except (OSError, ValueError, AttributeError, KeyError, TypeError):
             if appid is not None:
                 raise

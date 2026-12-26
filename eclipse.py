@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 
 SOURCE = 'https://steamdeckbase.org/optimization'
-RECIPES_URL = 'https://raw.githubusercontent.com/sunim87/decky-eclipse/main/recipes.json'
+RECIPES_URL = 'https://raw.githubusercontent.com/sunim87/decky-proton-fsr/main/eclipse_mod/recipes.json'
 FILE_HOST = 'file.steamdeckbase.org'
 LIMIT = 16 * 1024**3
 BLOCKED_SLUGS = {
@@ -22,7 +22,7 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = '0.2.8'
+REFRESH_VERSION = '0.2.9'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -264,27 +264,38 @@ class EclipseManager:
         self.settings.mkdir(parents=True, exist_ok=True)
         self.runtime.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
+        from downloads import Downloads
+        self.downloads = Downloads(self)
         self.progress = {'phase': 'idle', 'message': '대기 중', 'percent': 0, 'appid': None}
         try:
             self.recipes = allowed_recipes(json.loads((self.plugin / 'recipes.json').read_text(encoding='utf8')))
         except (OSError, ValueError, AttributeError, TypeError, RecursionError):
             self.recipes = {}  # A missing bundle should not block journal-based recovery.
-        self.recipe_cache = self.settings / 'recipes-v1.json'
-        self.refresh_marker = self.settings / 'refresh-version.json'
+        # Each verified source survives an independent outage. Never reuse a
+        # previous version's cache before validating the new feed.
+        self.recipe_cache = self.settings / f'eclipse-recipes-{REFRESH_VERSION}.json'
+        self.catalog_cache = self.settings / f'eclipse-catalog-{REFRESH_VERSION}.json'
+        self.refresh_marker = self.settings / 'eclipse-refresh-version.json'
         try:
             self.refreshed = json.loads(self.refresh_marker.read_text(encoding='utf8')) == REFRESH_VERSION
         except (OSError, ValueError):
             self.refreshed = False
         # An older plugin's cache may point at withdrawn archives. Start with the
         # new bundle and refresh once before relying on persisted data again.
-        self.use_catalog_cache = self.refreshed
-        if self.refreshed:
+        self.use_catalog_cache = self.catalog_cache.is_file()
+        self.refreshed = self.refreshed and self.use_catalog_cache and self.recipe_cache.is_file()
+        if self.recipe_cache.is_file():
             try:
                 self.recipes = allowed_recipes(validate_recipes(json.loads(self.recipe_cache.read_text(encoding='utf8'))))
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 self.refreshed = False
 
     def status(self):
+        transfer = getattr(self, "transfer", None)
+        if transfer is not None:
+            with transfer.lock:
+                if not transfer.closed and self.progress.get("token") == transfer.token:
+                    transfer.report()
         return dict(self.progress)
 
     def update(self, phase, message, percent=None, appid=None):
@@ -303,7 +314,7 @@ class EclipseManager:
         return completed
 
     def catalog(self, refresh=False):
-        cache = self.settings / 'catalog-v2.json'
+        cache = self.catalog_cache
         errors = []
         if refresh:
             if self.lock.acquire(blocking=False):
@@ -455,7 +466,11 @@ class EclipseManager:
             listed = re.findall(r'\bbuild\s*[-: ]+\s*(\d+)', mod.get('gameVersionEn') or '', re.I)
             if listed and not set(listed).intersection(recipe['builds']):
                 notes.append('사이트 설명의 빌드와 다릅니다. 검증한 압축 파일의 지원 빌드를 표시합니다.')
-        game.update(installed=installed, launch_required=bool(recipe and recipe.get('launch')),
+        game.update(installed=installed,
+                    journal_revision=hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest() if installed else None,
+                    restore_pending=state.get("phase") == "restore_launch_pending",
+                    launch_spec=(recipe or {}).get("launch"),
+                    launch_required=bool(recipe and recipe.get('launch')),
                     launch_pending=(state.get('phase') == 'restore_launch_pending' or
                                     state.get('phase') == 'install_launch_pending' and not blocked),
                     notes=notes, blocked_reason=blocked,
@@ -528,52 +543,42 @@ class EclipseManager:
     def download(self, recipe, target):
         if recipe.get('sha256') == BLOCKED_HASH:
             raise ValueError(BLOCKED_SLUGS['need-for-speed-heat'])
-        start, end = getattr(self, 'download_window', (2, 65))
-        self.update('download', '다운로드 중', start)
-        expected = recipe.get('size', 0)
-        if expected > LIMIT:
-            raise ValueError('다운로드 크기 제한을 초과했습니다.')
-        def report(total):
-            value = min(end, start + total * (end-start)/expected) if expected else start
-            self.update('download', f'다운로드 중 · {total // 1024**2} MB', max(self.progress['percent'],value))
-        with open(target,'w+b') as f:
-            offset = 0
-            while not expected or offset < expected:
-                # Bound retry costs for multi-GB releases instead of restarting an entire download.
-                last = min(expected-1,offset+64*1024**2-1) if expected else None
-                for attempt in range(3):
-                    try:
-                        headers = {'Range':f'bytes={offset}-{last}'} if last is not None else {}
-                        with open_url(recipe['url'],FILE_HOST,headers) as r:
-                            partial = r.status == 206
-                            if partial and (not expected or r.headers.get('Content-Range') != f'bytes {offset}-{last}/{expected}'):
-                                raise ValueError('다운로드 구간 또는 배포 파일 크기가 변경되었습니다.')
-                            if not partial and offset:
-                                raise ValueError('서버가 다운로드 이어받기를 지원하지 않습니다.')
-                            length = last-offset+1 if partial else int(r.headers.get('Content-Length',0))
-                            if not partial and expected and length and length != expected:
-                                raise ValueError('배포 파일 크기가 검증된 정보와 다릅니다.')
-                            f.seek(offset);f.truncate(offset);received=0
-                            while block := r.read(1024*1024):
-                                received += len(block)
-                                if offset+received>LIMIT or (length and received>length):
-                                    raise ValueError('다운로드 크기 제한을 초과했습니다.')
-                                f.write(block);report(offset+received)
-                            if (length and received!=length) or (not partial and expected and received!=expected):
-                                raise ValueError('다운로드가 완전하지 않습니다.')
-                            offset += received
-                            if not partial:
-                                expected=offset
-                            break
-                    except Exception:
-                        if attempt == 2:
-                            raise
-                        self.update('download',f'다운로드 재시도 중 · {attempt+1}/2')
-                if not expected or not offset:
-                    raise ValueError('다운로드 파일이 비어 있습니다.')
-        self.update('verify', '다운로드 파일 검사 중', end)
-        if digest(target) != recipe['sha256']:
-            raise ValueError('배포 파일이 변경되었습니다. 설치 규칙 업데이트가 필요합니다.')
+        from transfer import Transfer
+        transfer = Transfer(self, recipe, target, lambda headers: open_url(recipe["url"], FILE_HOST, headers), LIMIT, digest)
+        ready = self.runtime / (transfer.hash + ".ready")
+        if ready.is_file() and not ready.is_symlink() and ready.stat().st_nlink == 1:
+            if ready.stat().st_size == transfer.size and digest(ready) == transfer.hash:
+                if Path(target) != ready:
+                    os.replace(ready, target)
+                return
+            ready.unlink()
+        if not hasattr(self, "marker"):
+            self.downloads.permit_network()
+        marker = getattr(self, "marker", self.runtime / "active-download.json")
+        self.transfer = transfer
+        try:
+            if (recipe.get("appid") or hasattr(self, "install_marker")) and transfer.size and not hasattr(self, "marker"):
+                save(marker, getattr(self, "install_marker", {"hash":transfer.hash}))
+            transfer.run()
+        finally:
+            self.transfer = None
+            if not hasattr(self, "marker"):
+                marker.unlink(missing_ok=True)
+
+    def download_control(self, token, action):
+        current = getattr(self, "transfer", None)
+        if not current or not current.control(token, action):
+            return False
+        marker = getattr(self, "marker", self.runtime / "active-download.json")
+        with current.lock:
+            if self.transfer is current and not current.closed:
+                if current.paused or current.cancel:
+                    marker.unlink(missing_ok=True)
+                elif hasattr(self, "marker_data"):
+                    save(marker, self.marker_data)
+                elif current.recipe.get("appid") or hasattr(self, "install_marker"):
+                    save(marker, getattr(self, "install_marker", {"hash": current.hash}))
+        return True
 
     def extract(self, archive, dest):
         self.update('extract', '압축 해제 중', getattr(self,'extract_percent',68))
@@ -602,26 +607,35 @@ class EclipseManager:
             return str(bundled)
         return shutil.which('7zz') or shutil.which('7z')
 
-    def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False):
+    def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
         if slug in BLOCKED_SLUGS or str(appid) == BLOCKED_APPID:
             return {'ok': False, 'error': BLOCKED_SLUGS['need-for-speed-heat']}
         if not self.lock.acquire(blocking=False):
             return {'ok': False, 'error': '다른 작업이 진행 중입니다.'}
         try:
             from operations import apply
-            return apply(self, slug, str(appid), launch_before, allow_build_mismatch)
+            if not self.downloads.reserve(appid, slug):
+                return {"ok": False, "error": "같은 파일을 받고 있거나 다운로드 3개가 진행 중입니다. 완료 후 다시 시도하세요."}
+            try:
+                recipe = self.recipes.get(slug)
+                if recipe:
+                    self.install_marker = dict(hash=recipe["sha256"], slug=slug, appid=str(appid))
+                return apply(self, slug, str(appid), launch_before, allow_build_mismatch, owner)
+            finally:
+                self.__dict__.pop("install_marker", None)
+                self.downloads.release()
         finally:
             self.lock.release()
 
-    def _restore(self, appid):
+    def _restore(self, appid, owner=None, revision=None):
         from operations import restore
-        return restore(self, str(appid))
+        return restore(self, str(appid), owner=owner, revision=revision)
 
-    def restore(self, appid):
+    def restore(self, appid, owner=None, revision=None):
         if not self.lock.acquire(blocking=False):
             return {'ok': False, 'error': '다른 작업이 진행 중입니다.'}
         try:
-            return self._restore(str(appid))
+            return self._restore(str(appid), owner, revision)
         except Exception as exc:
             self.update('error', str(exc))
             return {'ok': False, 'error': str(exc)}

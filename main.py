@@ -11,7 +11,8 @@ from eclipse import EclipseManager
 class Plugin:
     async def _main(self):
         self.manager = EclipseManager(os.path.dirname(__file__), decky.DECKY_PLUGIN_SETTINGS_DIR,
-                                      decky.DECKY_PLUGIN_RUNTIME_DIR, decky.HOME)
+                                      decky.DECKY_PLUGIN_RUNTIME_DIR, getattr(decky, "DECKY_USER_HOME", None) or decky.HOME)
+        await asyncio.to_thread(self.manager.downloads.resume)
 
     async def _unload(self):
         pass
@@ -23,13 +24,20 @@ class Plugin:
         return await asyncio.to_thread(self.manager.games)
 
     async def status(self):
-        return self.manager.status()
+        return await asyncio.to_thread(self.manager.downloads.status)
 
-    async def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False):
-        return await asyncio.to_thread(self.manager.apply, slug, appid, launch_before, allow_build_mismatch)
+    async def download(self, slug, appid):
+        return await asyncio.to_thread(self.manager.downloads.start, slug, appid)
 
-    async def restore(self, appid):
-        return await asyncio.to_thread(self.manager.restore, appid)
+    async def download_control(self, token, action):
+        manager = self.manager
+        return manager.download_control(token, action) or manager.downloads.control(token, action)
+
+    async def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
+        return await asyncio.to_thread(self.manager.apply, slug, appid, launch_before, allow_build_mismatch, owner)
+
+    async def restore(self, appid, owner=None, revision=None):
+        return await asyncio.to_thread(self.manager.restore, appid, owner, revision)
 
     async def launch_task(self, appid=None):
         return await asyncio.to_thread(self.manager.launch_task, appid)

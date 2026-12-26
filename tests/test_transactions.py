@@ -18,6 +18,69 @@ class TransactionTests(unittest.TestCase):
         self.journal = self.manager.journal('123')
         self.backup = self.journal.parent / 'original/game/game.exe'
 
+    def test_opti_collision_checks_real_destination(self):
+        (self.root / ".decky-optiscaler.json").write_text(json.dumps({"files":["bin/DXGI.dll"]}))
+        plans={1:dict(scope="game",target=self.root / "bin/dxgi.dll")}
+        with self.assertRaisesRegex(ValueError,"OptiScaler"):
+            operations.check_opti_files(self.root,plans)
+        plans[1]["target"]=self.root / "other/dxgi.dll"
+        operations.check_opti_files(self.root,plans)
+
+    def test_opti_manifest_added_during_download_blocks_commit(self):
+        def download(recipe, target):
+            target.write_bytes(b"archive")
+            (self.root / ".decky-optiscaler.json").write_text(json.dumps({"files":["mods/new.pak"]}))
+        self.manager.download = download
+        result = self.manager.apply("test", "123")
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.exe.read_bytes(), b"ORIGINAL")
+        self.assertFalse(self.journal.exists())
+        self.assertFalse(self.backup.exists())
+
+    def test_opti_record_with_missing_file_list_cannot_establish_ownership(self):
+        manifest = self.root / ".decky-optiscaler.json"
+        for invalid in ({}, {"files": "game.exe"}, {"files":[None]}, []):
+            with self.subTest(invalid=invalid):
+                manifest.write_text(json.dumps(invalid))
+                with self.assertRaisesRegex(ValueError, "OptiScaler"):
+                    operations.check_opti_files(self.root, {1:dict(scope="game",target=self.exe)})
+
+    def test_ready_archive_not_counted_twice_in_free_space(self):
+        from types import SimpleNamespace
+        from eclipse import EclipseManager
+        import hashlib
+        m=self.manager
+        data=b"verified"*4096
+        self.recipe.update(size=len(data),unpacked_size=1024,sha256=hashlib.sha256(data).hexdigest())
+        ready=m.runtime/(self.recipe["sha256"]+".ready")
+        ready.write_bytes(data)
+        m.download=EclipseManager.download.__get__(m)
+        with patch.object(operations.shutil,"disk_usage",return_value=SimpleNamespace(free=64*1024**2+4096)), \
+             patch("eclipse.open_url",side_effect=AssertionError("unexpected download")):
+            result=m.apply("test","123")
+            self.assertTrue(result["ok"],result)
+            self.assertTrue(m.restore("123")["ok"])
+
+    def test_failed_extraction_keeps_verified_archive_for_retry(self):
+        import hashlib
+        from eclipse import EclipseManager
+        m = self.manager
+        data = b"verified archive"
+        recipe = m.recipes["test"]
+        recipe.update(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        ready = m.runtime / (recipe["sha256"] + ".ready")
+        ready.write_bytes(data)
+        m.download = EclipseManager.download.__get__(m)
+        with patch.object(m, "extract", side_effect=OSError("disk full")):
+            self.assertFalse(m.apply("test","123")["ok"])
+        self.assertEqual(ready.read_bytes(),data)
+        self.assertEqual(self.exe.read_bytes(),b"ORIGINAL")
+        with patch("eclipse.open_url",side_effect=AssertionError("unexpected download")):
+            self.assertTrue(m.apply("test","123")["ok"])
+        self.assertFalse(ready.exists())
+        self.assertTrue(m.restore("123")["ok"])
+        self.assertEqual(self.exe.read_bytes(),b"ORIGINAL")
+
     def change_build(self):
         self.manifest.write_text(self.manifest.read_text(encoding='utf8').replace('456', '789'), encoding='utf8')
 
@@ -115,6 +178,27 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse(self.backup.exists())
         for path in (stale, other):
             self.assertEqual(path.read_bytes(), b'Unrelated')
+
+    def test_retry_restore_keeps_task_and_does_not_touch_files(self):
+        self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
+        self.assertTrue(self.manager.apply('test','123','')['launch_pending'])
+        self.assertTrue(self.manager.restore('123')['launch_pending'])
+        task = self.manager.launch_task('123')
+        self.exe.write_bytes(b"game updated since restore")
+        self.assertTrue(self.manager.restore('123')['launch_pending'])
+        self.assertEqual(task, self.manager.launch_task('123'))
+        self.assertEqual(self.exe.read_bytes(), b"game updated since restore")
+
+    def test_restore_requires_matching_account_and_journal(self):
+        self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
+        self.assertTrue(self.manager.apply('test','123','',owner=15)['ok'])
+        self.assertEqual(self.manager.launch_task('123')['owner'],15)
+        current=self.exe.read_bytes()
+        self.assertFalse(self.manager.restore('123', owner=16)['ok'])
+        self.assertFalse(self.manager.restore('123', owner=15, revision="stale")['ok'])
+        self.assertEqual(self.exe.read_bytes(),current)
+        self.assertTrue(self.manager.restore('123', owner=15)['ok'])
+        self.assertEqual(self.manager.launch_task('123')['owner'],15)
 
     def test_late_install_ack_cannot_finish_restore(self):
         self.recipe['launch'] = {'env': {'SteamDeck': '0'}}

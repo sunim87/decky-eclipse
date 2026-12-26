@@ -1,10 +1,14 @@
 # Decky Eclipse
 
-Steam Deck에서 ECLIPSE 최적화 모드를 다운로드·설치·복구하는 한국어 Decky Loader 플러그인입니다.
+**Decky Eclipse**는 Steam Deck에 설치된 게임을 찾아 ECLIPSE 최적화 모드의 지원 여부와 빌드 차이를 보여 주는 한국어 Decky Loader 플러그인입니다. 게임을 선택하면 모드 다운로드부터 압축 해제, 원본 백업, 설치까지 진행합니다. 원상 복구를 누르면 백업한 파일과 시작 옵션을 되돌립니다.
 
-**현재 버전: v0.2.8** · [릴리스 다운로드](https://github.com/sunim87/decky-eclipse/releases/latest) · [59개 지원 게임](docs/SUPPORTED_GAMES.md) · [변경 내역](CHANGELOG.md)
+**게임 및 배포 목록 새로고침**을 누르면 배포 사이트의 목록과 [Decky Proton FSR의 설치 규칙](https://github.com/sunim87/decky-proton-fsr/blob/main/eclipse_mod/recipes.json)을 함께 받습니다. 통합본 설치는 필요하지 않습니다.
+
+**현재 버전: v0.2.9** · [릴리스 다운로드](https://github.com/sunim87/decky-eclipse/releases/latest) · [59개 지원 게임](docs/SUPPORTED_GAMES.md) · [변경 내역](CHANGELOG.md)
 
 ## 주요 기능
+
+- 최대 3개 게임 동시 다운로드, 일시정지·이어받기·취소, 전송 속도 및 예상 남은 시간 표시
 
 - Steam 라이브러리와 microSD에 설치된 게임 탐색, 비 Steam 게임 바로가기 인식
 - 지원 게임 59개(배포본 61개)의 자동 다운로드·압축 해제·백업·설치·원상 복구
@@ -26,7 +30,7 @@ Steam Deck에서 ECLIPSE 최적화 모드를 다운로드·설치·복구하는 
 
 ## 설치 및 사용
 
-1. 설치할 파일은 `Decky-Eclipse-v0.2.8.zip`입니다. [릴리스 목록](https://github.com/sunim87/decky-eclipse/releases)에서 버전과 체크섬을 확인하세요.
+1. 설치할 파일은 `Decky-Eclipse-v0.2.9.zip`입니다. [릴리스 목록](https://github.com/sunim87/decky-eclipse/releases)에서 버전과 체크섬을 확인하세요.
 2. Decky Loader 설정에서 개발자 모드를 켜고 ZIP 설치 기능으로 설치합니다. 기존 버전은 같은 플러그인으로 업데이트됩니다.
 3. Decky 메뉴에서 **Decky Eclipse**를 엽니다. 업데이트 후 첫 실행 시 최신 목록과 규칙을 자동으로 받습니다. 실패하면 동봉 자료나 마지막 캐시를 사용하고 다음에 열 때 다시 시도합니다.
    같은 게임에 여러 배포본이 있다면 게임 설정의 **설치할 배포본 선택**에서 버전을 확인하세요. 사이버펑크 2077은 2.3과 2.51, 던워커는 1.1.0과 1.2.0을 구분합니다.
@@ -84,7 +88,7 @@ python scripts/package.py
 
 설치 ZIP과 SHA-256 파일은 프로젝트 폴더의 상위 디렉터리에 생성됩니다. Linux x86-64용 7-Zip 실행 파일과 라이선스를 동봉하며, SteamOS 루트 파일 시스템 변경이나 sudo는 필요하지 않습니다.
 
-GitHub Actions는 소스·화면 테스트와 빌드를 수행합니다. `v0.2.8`와 같은 버전 태그를 푸시하면 같은 검사를 거쳐 설치 ZIP과 체크섬을 GitHub Release에 게시합니다.
+GitHub Actions는 소스·화면 테스트와 빌드를 수행합니다. `v0.2.9`와 같은 버전 태그를 푸시하면 같은 검사를 거쳐 설치 ZIP과 체크섬을 GitHub Release에 게시합니다.
 
 배포 자료 갱신과 실제 압축 파일 검사 방법은 [유지보수 안내](docs/MAINTAINING.md)를 참고하세요.
 

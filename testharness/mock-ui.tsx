@@ -12,3 +12,6 @@ export const showModal = (content:any) => {
   const root=createRoot(element);root.render(content);
   return {Close:()=>{root.unmount();element.remove();},ClosedPromise:Promise.resolve(),Update:(next:any)=>root.render(next)};
 };
+
+export const DialogButton = "button";
+export const Focusable = "div";

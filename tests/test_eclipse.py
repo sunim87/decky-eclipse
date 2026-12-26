@@ -10,9 +10,7 @@ import hashlib
 import ssl
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('eclipse', Path(__file__).parents[1] / 'eclipse.py')
-eclipse = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(eclipse)
+import eclipse
 
 
 class ManagerTests(unittest.TestCase):
@@ -337,12 +335,15 @@ class ManagerTests(unittest.TestCase):
         recipe={'url':'https://file.steamdeckbase.org/test.rar','size':len(content),
                 'sha256':hashlib.sha256(content).hexdigest()}
         self.manager.download= eclipse.EclipseManager.download.__get__(self.manager)
-        with patch.object(eclipse,'open_url',side_effect=[Response(content[:10]),Response(content)]) as request:
+        remaining=Response(content[10:])
+        remaining.headers={'Content-Range':f'bytes 10-{len(content)-1}/{len(content)}'}
+        with patch.object(eclipse,'open_url',side_effect=[Response(content[:10]),remaining]) as request:
             target=self.base/'download.rar'
             self.manager.download(recipe,target)
             self.assertEqual(target.read_bytes(),content)
             self.assertEqual(request.call_count,2)
-            self.assertEqual(request.call_args.args[2],{'Range':f'bytes=0-{len(content)-1}'})
+            self.assertEqual(request.call_args_list[0].args[2],{'Range':f'bytes=0-{len(content)-1}'})
+            self.assertEqual(request.call_args.args[2],{'Range':f'bytes=10-{len(content)-1}'})
 
     def test_changed_archive_hash_is_rejected(self):
         content=b'changed archive'

@@ -64,7 +64,7 @@ class DiscoveryTests(unittest.TestCase):
         bad.write_bytes(b'{')
         with patch.object(eclipse, 'fetch_json', side_effect=[self.manager.recipes, self.items]):
             self.assertIsNone(self.manager.catalog(True)['error'])
-        (self.settings/'catalog-v2.json').write_bytes(b'[{}]')
+        self.manager.catalog_cache.write_bytes(b'[{}]')
         manager = self.reopen()
         self.assertTrue(manager.catalog()['needs_refresh'])
         self.assertTrue(manager.game('2358720')['can_install'])
@@ -83,6 +83,39 @@ class DiscoveryTests(unittest.TestCase):
             eclipse.parse_catalog(push(text[:cut]))
         with self.assertRaises(ValueError):
             eclipse.parse_catalog(push(text) + '<script>self.__next_f.push(')
+
+    def test_partial_first_refresh_survives_restart_and_retries(self):
+        rules = dict(self.manager.recipes)
+        removed = next(iter(rules))
+        del rules[removed]
+        with patch.object(eclipse, 'fetch_json', side_effect=[rules, OSError("offline")]):
+            self.assertTrue(self.manager.catalog(True)["error"])
+        restarted = self.reopen()
+        self.assertNotIn(removed, restarted.recipes)
+        self.assertTrue(restarted.catalog()["needs_refresh"])
+        changed = [dict(self.items[0], title="New catalog")]
+        with patch.object(eclipse, 'fetch_json', side_effect=[OSError("offline"), changed]):
+            self.assertTrue(restarted.catalog(True)["error"])
+        restarted = self.reopen()
+        self.assertEqual(restarted.catalog()["items"][0]["title"], "New catalog")
+        self.assertNotIn(removed, restarted.recipes)
+        self.assertTrue(restarted.catalog()["needs_refresh"])
+
+    def test_integrated_source_and_independent_cache(self):
+        marker = self.settings/'refresh-version.json'
+        eclipse.save(marker, "0.2.8")
+        old = self.settings/'recipes-v1.json'
+        eclipse.save(old, {"legacy": True})
+        manager = self.reopen()
+        self.assertTrue(manager.catalog()["needs_refresh"])
+        with patch.object(eclipse, 'fetch_json', side_effect=[manager.recipes, self.items]) as fetch:
+            self.assertIsNone(manager.catalog(True)["error"])
+        self.assertEqual(fetch.call_args_list[0].args[0],
+            "https://raw.githubusercontent.com/sunim87/decky-proton-fsr/main/eclipse_mod/recipes.json")
+        self.assertEqual(fetch.call_args_list[1].args[0], "https://steamdeckbase.org/optimization")
+        self.assertEqual(json.loads(old.read_bytes()), {"legacy": True})
+        self.assertEqual(json.loads(marker.read_bytes()), "0.2.8")
+        self.assertFalse(self.reopen().catalog()["needs_refresh"])
 
     def test_initial_refresh_keeps_local_holds_and_anchor_checks_on_old_feed(self):
         self.steam('1222680', 'Need For Speed Heat')
