@@ -10,9 +10,15 @@ class CatalogCoverageTests(unittest.TestCase):
         root = Path(__file__).parents[1]
         manager = EclipseManager(root, root/'tests', root/'tests', root)
         items = manager.catalog()['items']
-        cyberpunk = match_mod({'appid': '1091500', 'name': 'Cyberpunk 2077', 'build': '26161058'}, items)
+        cyberpunk = match_mod({'appid': '1091500', 'name': 'Cyberpunk 2077', 'build': '27201887'}, items)
         self.assertEqual(cyberpunk['slug'], 'cyberpunk-2077-2')
         self.assertTrue(cyberpunk['supported'])
+        self.assertIn('27201887', cyberpunk['builds'])
+        self.assertEqual(manager.recipes['cyberpunk-2077-2']['remove'],
+                         [{'path': 'archive/pc/mod/weather.archive'}])
+        zero = match_mod({'appid': '2075800', 'build': '26445778', 'name': 'STAR WARS Zero Company'}, items)
+        self.assertEqual(zero['slug'], 'star-wars-zero-company')
+        self.assertTrue(zero['supported'])
         witcher = match_mod({'appid': '292030', 'name': 'The Witcher 3'}, items)
         self.assertTrue(witcher['supported'])
 

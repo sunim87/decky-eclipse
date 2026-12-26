@@ -1,4 +1,4 @@
-# 자동 설치 지원 게임 58개 · 배포본 60개
+# 자동 설치 지원 게임 59개 · 배포본 61개
 
 모든 항목에 자동 다운로드·압축 해제·백업·적용·원상 복구 규칙이 있습니다. 지원 버전과 제작자의 조건은 아래를 확인하세요. 실제 Steam Deck 게임 플레이 호환성은 별도로 확인해야 합니다.
 
@@ -15,7 +15,7 @@
 | Crisol Theater of Idols | 1790930 | 22197285 | 2 | Crisol Theater of Idols |
 | Cronos The New Dawn | 2101960 | 19916678 | 2 | Cronos The New Dawn |
 | Cyberpunk 2077 | 1091500 | 2.3 | 5 | v2/Cyberpunk 2077 |
-| Cyberpunk 2077 (2.5 비공식 포트) | 1091500 | 26161058 | 4 | v2/Cyberpunk 2077 |
+| Cyberpunk 2077 (2.51 GI-Off) | 1091500 | 27201887 | 4 | v2/Cyberpunk 2077 |
 | Darwins Paradox | 2989180 | 22328089 | 2 | For Licence/Darwins Paradox |
 | Death Stranding 2 On The Beach | 3280350 | 23923251 | 3 | Death Stranding 2 On The Beach |
 | DOOM The Dark Ages | 3017860 | 23888600 | 2 | For Licence/DOOMTheDarkAges |
@@ -30,7 +30,7 @@
 | JDM: Japanese Drift Master | 1153410 | 23818333 | 2 | JDM Japanese Drift Master |
 | KARMA The Dark World | 1376200 | 17844576 | 2 | KARMA The Dark World |
 | LEGO Batman: Legacy of the Dark Knight | 2215200 | 23222834 | 10 | For Licence/LEGO Batman Legacy of the Dark Knight |
-| Mafia The Old Country | 1941540 | 20951841 | 26 | For Licence/Steam Deck/Mafia The Old Country |
+| Mafia The Old Country | 1941540 | 20951841 | 26 | Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026/For Licence/Steam Deck/Mafia The Old Country |
 | Marvel's Spider-Man 2 | 2651280 | 24651585 | 8 | For Licence/Marvel's Spider-Man 2 |
 | METAL GEAR SOLID Δ: SNAKE EATER | 2417610 | 21521628 | 8 | Metal Gear Solid Delta Snake Eater |
 | MindsEye | 3265250 | 21757906 | 2 | MindsEye |
@@ -48,6 +48,7 @@
 | South of Midnight | 1934570 | 18848520 | 8 | South of Midnight |
 | STAR WARS Jedi: Survivor | 1774580 | Patch 9 | 2 | STAR WARS Jedi Survivor |
 | Star Wars Outlaws | 2842040 | 18870567 | 7592 | For Licence/Mod/Star Wars Outlaws |
+| STAR WARS Zero Company™ | 2075800 | 26445778 | 7 | Star Wars Zero Company |
 | Starfield | 1716740 | 19278288 | 9 | For Licence v2/Starfield |
 | Stellar Blade | 3489700 | 19963153 | 1 | v1/StellarBlade |
 | Styx Blades of Greed | 3290690 | 21847243 | 2 | Styx Blades of Greed |
@@ -91,11 +92,16 @@
 - 제작자는 비정품 1.0.0.0 기준으로 안내합니다. 정품 호환성은 확인되지 않았습니다. Legion Go 전용 변형은 제외합니다.
 - Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
 
-### Cyberpunk 2077
+### Cyberpunk 2077 (2.3)
 
 - 데칼을 끄는 성능 우선 v2를 설치합니다. 게임 설정에서 AMD 동시 멀티스레딩을 끄는 것은 직접 설정해야 합니다.
 - 사이트 표기는 2.31이지만 실제 압축 파일의 Readme는 2.3을 지정합니다. 해당 버전을 확인하세요.
 - Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+
+### Cyberpunk 2077 (2.51 GI-Off)
+
+- Steam 2.51 전용 비공식 모드입니다. 전역 조명과 데칼을 끄는 v2를 적용합니다. 다른 버전에는 설치하지 마세요.
+- 기존 weather.archive는 충돌 방지를 위해 백업 후 제외합니다. 게임 설정에서 AMD 동시 멀티스레딩(SMT)을 직접 끄세요.
 
 ### Hogwarts Legacy
 
@@ -134,6 +140,10 @@
 
 - Steam Deck용 기본 Mod 프리셋을 설치합니다. 제작자는 SDWEAK 사용 및 게임 내 그래픽 프리셋을 Medium→Low로 변경할 것을 안내합니다.
 - SteamOS·Proton 버전에 종속되는 사전 생성 셰이더 캐시는 설치하지 않습니다. 게임에서 자체 생성합니다.
+
+### STAR WARS Zero Company™
+
+- 제작자는 Steam Deck에서 그래픽 설정을 최소로 낮추고 환경 지오메트리 세부 수준(Environment Geometry Detail)을 켜는 것을 권장합니다.
 
 ### Starfield
 

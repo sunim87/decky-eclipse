@@ -105,7 +105,7 @@ class DiscoveryTests(unittest.TestCase):
             download.assert_not_called()
 
     def test_steam_and_shortcut_variants_include_previous_release(self):
-        self.steam('1091500', 'Cyberpunk 2077', '26161058')
+        self.steam('1091500', 'Cyberpunk 2077', '27201887')
         other = self.base / 'shortcut'
         other.mkdir()
         shortcut = dict(appid='4000000000', name='Cyberpunk 2077', source='shortcut', build='', path=str(other))

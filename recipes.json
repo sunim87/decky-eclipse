@@ -11038,7 +11038,7 @@
     "builds": [
       "20951841"
     ],
-    "payload": "For Licence/Steam Deck/Mafia The Old Country",
+    "payload": "Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026/For Licence/Steam Deck/Mafia The Old Country",
     "files": [
       "MafiaTheOldCountry/Binaries/Win64/MafiaTheOldCountry.exe",
       "MafiaTheOldCountry/Content/Paks/pakchunk0-Windows_0_p.pak",
@@ -11078,9 +11078,9 @@
     "notes": [
       "정품 Steam Deck 프리셋입니다. 제작자는 NPC 감소로 일부 진행 문제가 생길 수 있다고 안내합니다. 문제가 생기면 원상 복구하세요."
     ],
-    "sha256": "da2927746e424536ff5671b305baf5e32b491520bc72d4fdcff0dffd0c92ad09",
-    "size": 340946184,
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026.rar"
+    "sha256": "df6964e75b05838aec3319dc5cb1e2c27443f3aa14240c6030fca6cc31e1674b",
+    "size": 1084418511,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026.7z"
   },
   "lego-batman-legacy-of-the-dark-knight": {
     "appid": "2215200",
@@ -11624,20 +11624,14 @@
   "cyberpunk-2077-2": {
     "appid": "1091500",
     "builds": [
-      "26161058"
+      "27201887"
     ],
-    "version": "2.5",
+    "version": "2.51",
     "payload": "v2/Cyberpunk 2077",
     "anchors": [
       "bin/x64/Cyberpunk2077.exe"
     ],
     "remove": [
-      {
-        "path": "archive/pc/content/basegame_3_nightcity_gi.archive"
-      },
-      {
-        "path": "archive/pc/ep1/ep1_1_nightcity_gi.archive"
-      },
       {
         "path": "archive/pc/mod/weather.archive"
       }
@@ -11645,7 +11639,8 @@
     "supersedes": "cyberpunk-2077",
     "approved_type": "other",
     "notes": [
-      "스팀 2.5용 비공식 포트이며, 데칼을 끄는 v2를 적용합니다. 게임 내 AMD 동시 멀티스레딩은 직접 끄세요."
+      "Steam 2.51 전용 비공식 모드입니다. 전역 조명과 데칼을 끄는 v2를 적용합니다. 다른 버전에는 설치하지 마세요.",
+      "기존 weather.archive는 충돌 방지를 위해 백업 후 제외합니다. 게임 설정에서 AMD 동시 멀티스레딩(SMT)을 직접 끄세요."
     ],
     "files": [
       "archive/pc/mod/no_intro.archive",
@@ -11653,10 +11648,10 @@
       "bin/x64/Cyberpunk2077.exe",
       "engine/config/platform/pc/rendering.ini"
     ],
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Cyberpunk_2077_v2.5_Graphics_Opt_Mod_Eclipse-Port_27.10.2026.7z",
-    "size": 52036523,
-    "sha256": "bbadb32cb00986b3d5d44ac47335e5288a4c1f9daaa836755b7d72cce7a98d75",
-    "unpacked_size": 146324231
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Cyberpunk_2077_v2.51_Graphics_Opt_Mod_GI-Off_19.12.2026.7z",
+    "size": 56420740,
+    "sha256": "da1a8df136fea72a233f1d40febb81add75fdf371346a325203fe85fdd4fea2e",
+    "unpacked_size": 172343049
   },
   "vedmak-3-dikaya-ohota-obnovlennoe-izdanie": {
     "appid": "292030",
@@ -11707,5 +11702,35 @@
     "size": 62626266,
     "url": "https://file.steamdeckbase.org/Eclipse_Mods/The_Blood_of_Dawnwalker_v1_1_0_Graphics_Opt_Mod_port_08_11_2026.rar",
     "approved_type": "other"
+  },
+  "star-wars-zero-company": {
+    "appid": "2075800",
+    "builds": [
+      "26445778"
+    ],
+    "version": "Build - 26445778",
+    "payload": "Star Wars Zero Company",
+    "anchors": [
+      "SWZeroCompany/Binaries/Win64/SWZeroCompany.exe"
+    ],
+    "anchor_dirs": [
+      "SWZeroCompany/Content/Paks"
+    ],
+    "notes": [
+      "제작자는 Steam Deck에서 그래픽 설정을 최소로 낮추고 환경 지오메트리 세부 수준(Environment Geometry Detail)을 켜는 것을 권장합니다."
+    ],
+    "files": [
+      "SWZeroCompany/Binaries/Win64/SWZeroCompany.exe",
+      "SWZeroCompany/Content/Paks/pakchunk0-Windows_0_p.pak",
+      "SWZeroCompany/Content/Paks/pakchunk0-Windows_0_p.ucas",
+      "SWZeroCompany/Content/Paks/pakchunk0-Windows_0_p.utoc",
+      "SWZeroCompany/Content/Paks/pakchunk0-Windows_1_p.pak",
+      "SWZeroCompany/Content/Paks/pakchunk0-Windows_1_p.ucas",
+      "SWZeroCompany/Content/Paks/pakchunk0-Windows_1_p.utoc"
+    ],
+    "unpacked_size": 267221214,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Star_Wars_Zero_Company_b26445778_Graphics_Opt_Mod_23.12.2026.rar",
+    "size": 97198891,
+    "sha256": "0f59eef145ab40f408cc3c50937e835a3d5fd356d8e9ba859d6c2d1e9bca8c2e"
   }
 }

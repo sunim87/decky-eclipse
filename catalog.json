@@ -30,6 +30,16 @@
     "updatedAt": "2026-11-20T14:04:03.000Z"
   },
   {
+    "slug": "star-wars-zero-company",
+    "title": "STAR WARS Zero Company™",
+    "type": "ready",
+    "gameVersionEn": "Build - 26445778",
+    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Star_Wars_Zero_Company_b26445778_Graphics_Opt_Mod_23.12.2026.rar",
+    "modFileName": "Star_Wars_Zero_Company_b26445778_Graphics_Opt_Mod_23.12.2026.rar",
+    "modFileSize": 97198891,
+    "updatedAt": "2026-12-23T19:37:37.000Z"
+  },
+  {
     "slug": "the-blood-of-dawnwalker",
     "title": "The Blood of Dawnwalker",
     "type": "ready",
@@ -354,10 +364,10 @@
     "title": "Mafia The Old Country",
     "type": "ready",
     "gameVersionEn": "Build - 20951841.",
-    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026.rar",
-    "modFileName": "Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026.rar",
-    "modFileSize": 340946184,
-    "updatedAt": "2026-08-25T11:50:32.000Z"
+    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026.7z",
+    "modFileName": "Mafia_The_Old_Country_b20951841_Graphics_Opt_Mod_11.06.2026.7z",
+    "modFileSize": 1084418511,
+    "updatedAt": "2026-12-24T08:13:29.000Z"
   },
   {
     "slug": "lego-batman-legacy-of-the-dark-knight",
@@ -583,11 +593,11 @@
     "slug": "cyberpunk-2077-2",
     "title": "Cyberpunk 2077",
     "type": "third_party",
-    "gameVersionEn": "2.5",
-    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Cyberpunk_2077_v2.5_Graphics_Opt_Mod_Eclipse-Port_27.10.2026.7z",
-    "modFileName": "Cyberpunk_2077_v2.5_Graphics_Opt_Mod_Eclipse-Port_27.10.2026.7z",
-    "modFileSize": 52036523,
-    "updatedAt": "2026-11-10T02:14:51.000Z"
+    "gameVersionEn": "2.51",
+    "modFileUrl": "https://file.steamdeckbase.org/Eclipse_Mods/Cyberpunk_2077_v2.51_Graphics_Opt_Mod_GI-Off_19.12.2026.7z",
+    "modFileName": "Cyberpunk_2077_v2.51_Graphics_Opt_Mod_GI-Off_19.12.2026.7z",
+    "modFileSize": 56420740,
+    "updatedAt": "2026-12-23T20:37:05.000Z"
   },
   {
     "slug": "vedmak-3-dikaya-ohota-obnovlennoe-izdanie",
