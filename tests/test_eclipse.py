@@ -32,6 +32,10 @@ class ManagerTests(unittest.TestCase):
             self.manager.catalog(True)
         self.assertTrue(self.manager.game('123')['verification_pending'])
         self.assertFalse(self.manager.game('123')['can_install'])
+        pending = self.manager.game('123')
+        self.assertEqual(pending['supported_builds'], [])
+        self.assertIsNone(pending['mod_version'])
+        self.assertEqual(pending['download_size'], 0)
 
         def fetch(url, host, parse):
             return parse(json.dumps({'test': rule})) if url == eclipse.RECIPES_URL else [item]
@@ -40,6 +44,7 @@ class ManagerTests(unittest.TestCase):
             self.assertIsNone(self.manager.catalog(True)['error'])
         self.assertTrue(self.manager.game('123')['can_install'])
         self.assertEqual(self.manager.game('123')['mod_version'], '2')
+        self.assertEqual(self.manager.game('123')['supported_builds'], ['456'])
 
         rule['files'] = ['../outside']
         with patch.object(eclipse, 'fetch_json', side_effect=fetch):
@@ -72,7 +77,8 @@ class ManagerTests(unittest.TestCase):
             eclipse.https_context.cache_clear()
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).parents[1])
+        # Keep game fixtures outside the release file set, even during a concurrent build.
+        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         self.base = Path(self.temp.name)
         self.plugin = self.base / 'plugin'
         self.plugin.mkdir()
@@ -103,11 +109,46 @@ class ManagerTests(unittest.TestCase):
         (payload / 'mods/new.pak').write_bytes(b'NEW')
 
     def test_round_trip(self):
+        self.manager.recipes['test']['version'] = '1'
         self.assertTrue(self.manager.apply('test', '123')['ok'])
         self.assertEqual((self.root / 'game.exe').read_bytes(), b'MODDED')
+        self.manager.recipes['test']['version'] = '2'
+        game = self.manager.game('123')
+        self.assertEqual(game['installed_slug'], 'test')
+        self.assertEqual(game['installed_version'], '1')
+        self.assertEqual(game['mod_version'], '2')
         self.assertTrue(self.manager.restore('123')['ok'])
+        self.assertIsNone(self.manager.game('123')['installed_version'])
         self.assertEqual((self.root / 'game.exe').read_bytes(), b'ORIGINAL')
         self.assertFalse((self.root / 'mods').exists())
+
+    def test_installed_release_is_distinct_from_current_listing(self):
+        self.manager.recipes['test'].update(version='2', builds=['789', '999'])
+        game = self.manager.game('123')
+        self.assertEqual(game['supported_builds'], ['789', '999'])
+        self.assertTrue(game['build_mismatch'])
+        self.assertIsNone(game['installed_slug'])
+        self.assertIsNone(game['installed_version'])
+
+        journal = self.manager.journal('123')
+        state = dict(root=str(self.root), slug='test', build='456', phase='installed')
+        for version, expected in ((None, None), ('  ', None), (['1'], None), ('1', '1')):
+            with self.subTest(version=version):
+                eclipse.save(journal, state if version is None else dict(state, mod_version=version))
+                game = self.manager.game('123')
+                self.assertEqual(game['installed_slug'], 'test')
+                self.assertEqual(game['installed_version'], expected)
+                self.assertEqual(game['mod_version'], '2')
+
+        eclipse.save(journal, dict(state, slug='withdrawn', mod_version='1'))
+        for items, expected_slug in ((self.manager.catalog()['items'], 'test'), ([], None)):
+            with self.subTest(listing=expected_slug), patch.object(self.manager, 'catalog', return_value={'items': items}):
+                game = self.manager.game('123')
+                self.assertTrue(game['installed'])
+                self.assertEqual(game['installed_slug'], 'withdrawn')
+                self.assertEqual(game['installed_version'], '1')
+                self.assertEqual(game['mod_slug'], expected_slug)
+                self.assertEqual(game['supported_builds'], ['789', '999'] if items else [])
 
     def test_update_conflict_preserves_files_and_backup(self):
         self.assertTrue(self.manager.apply('test', '123')['ok'])
@@ -249,6 +290,18 @@ class ManagerTests(unittest.TestCase):
         self.assertTrue(self.manager.restore('123')['ok'])
         self.assertEqual((prefix/'cryptbase.dll').read_bytes(),b'WINE DLL')
         self.assertFalse((self.root/'extra.pak').exists())
+
+    def test_late_launch_error_does_not_overwrite_another_operation(self):
+        self.manager.recipes['test']['launch'] = {'env': {'SteamDeck': '0'}}
+        self.assertTrue(self.manager.apply('test', '123', '%command%')['ok'])
+        key = self.manager.launch_task('123')['task_id']
+        self.manager.fail_launch('late reply', '123', 'stale')
+        self.assertEqual(self.manager.status()['phase'], 'launch')
+        self.manager.fail_launch('current failure', '123', key)
+        self.assertEqual(self.manager.status()['phase'], 'error')
+        self.manager.update('restore', '원본 복구 중', 32, '456')
+        self.manager.fail_launch('late reply', '123', key)
+        self.assertEqual(self.manager.status()['phase'], 'restore')
 
     def test_start_options_journal_survives_until_ack(self):
         self.manager.recipes['test']['launch']={'env':{'SteamDeck':'0'},'args':'-example=1'}

@@ -11,8 +11,9 @@ import time
 import uuid
 from contextlib import contextmanager, suppress
 
-from eclipse import digest, inside, save
+from eclipse import BLOCKED_APPID, BLOCKED_SLUGS, digest, inside, save
 from steamdata import steam_root
+from transfer import Cancelled
 
 
 def merge_launch(current, spec):
@@ -231,6 +232,12 @@ def cleanup_backups(journal, entries, state):
             continue
         with suppress(OSError, ValueError):
             backup = backup_path(journal, entry, state)
+            # Steam may acknowledge the restoration long after its files were copied.
+            if 'backup_identity' in entry:
+                if list(file_identity(backup) or ()) != entry['backup_identity']:
+                    continue
+            elif state.get('phase') == 'restore_launch_pending' and digest(backup) != entry['original']:
+                continue  # Pending restore from an older version.
             backup.unlink(missing_ok=True)
             for folder in backup.parents:
                 if folder == journal.parent.resolve():
@@ -250,10 +257,11 @@ def wait_for_launch(path, state, phase):
     save(path, state)
 
 
-def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
+def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):
     journal = None
     work = None
     wrote_journal = False
+    committed = 0
     backups_started = []
     archives = []
     assets = []
@@ -263,6 +271,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         game = selected_game(manager, appid, slug)
         if not recipe or not game or game.get('mod_slug') != slug:
             raise ValueError('선택한 게임과 모드가 일치하지 않습니다.')
+        if ((expected_build is not None and game['build'] != expected_build)
+                or (expected_path is not None and game['path'] != expected_path)):
+            raise ValueError('작업 중 게임 빌드 또는 설치 위치가 변경되었습니다. 목록을 새로고침하세요.')
         if not game.get('can_install'):
             raise ValueError(game.get('blocked_reason') or game['support_reason'])
         current = next(i for i in manager.catalog()['items'] if i['slug']==slug)
@@ -294,11 +305,8 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         work.mkdir()
         total_download = sum(a.get('size',0) for a in assets)
         unpacked = sum(a.get('unpacked_size',a.get('size',0)*4) for a in assets)
-        # A verified .ready file is renamed into work on the same filesystem.
-        # Only uncached archives need space for parts and a second assembly copy.
-        missing = [a.get("size", 0) for a in assets if not manager.downloads._ready(a)]
-        required = sum(missing) + max(missing, default=0) + unpacked + 64*1024**2
-        if shutil.disk_usage(manager.runtime).free < required:
+        required = manager.downloads.required_space(assets) + unpacked
+        if not manager.downloads.reserve_space(required):
             raise ValueError('모드 다운로드와 압축 해제를 위한 공간이 부족합니다.')
         downloaded = 0
         for n,asset in enumerate(assets):
@@ -309,6 +317,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             archive = work / f"payload-{n}{suffix if suffix in {'.rar', '.zip', '.7z'} else '.rar'}"
             manager.download(asset, archive)
             archives.append(archive)
+        manager.downloads.finish_downloads()
         extracted = []
         for n,asset in enumerate(assets):
             dest=work/f'extracted-{n}';dest.mkdir()
@@ -349,9 +358,12 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             device=directory.stat().st_dev
             previous=reservations.get(device,(directory,0))
             reservations[device]=(directory,previous[1]+amount)
-        if any(shutil.disk_usage(directory).free<amount+64*1024**2 for directory,amount in reservations.values()):
+        shared_bytes = reservations.get(manager.runtime.stat().st_dev, (None, 0))[1]
+        if not manager.downloads.reserve_space(shared_bytes) or any(
+                shutil.disk_usage(directory).free < amount + 64*1024**2 for directory,amount in reservations.values()):
             raise ValueError('같은 저장 장치에 모드와 원본 백업을 함께 저장할 공간이 부족합니다.')
-        state=dict(format=2,slug=slug,appid=str(appid),root=str(root),roots={k:str(v) for k,v in roots.items()},
+        state=dict(format=2,slug=slug,mod_version=recipe.get('version'),appid=str(appid),
+                   root=str(root),roots={k:str(v) for k,v in roots.items()},
                    build=game['build'],phase='applying',entries=entries,transaction_id=uuid.uuid4().hex,
                    shortcut_root=game.get('shortcut_root'),
                    build_mismatch_confirmed=mismatch and allow_build_mismatch is True,
@@ -363,16 +375,37 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         for entry in entries:
             if entry['existed'] and entry['original_link'] is None:
                 b=backup_path(journal,entry,state);b.parent.mkdir(parents=True,exist_ok=True)
-                backups_started.append(entry)
                 target=plans[(entry['scope'],entry['path'])]['target']
-                copied=manager.copy_progress(target,b,'backup','원본 백업 중 · '+target.name,80,90,copied,backup_bytes)
-                if digest(b)!=entry['original']:
+                try:
+                    if b.exists():
+                        raise FileExistsError(b)
+                    with staging_file(b, state) as tmp:
+                        copied=manager.copy_progress(target,tmp,'backup','원본 백업 중 · '+target.name,80,90,copied,backup_bytes)
+                        identity = file_identity(tmp)
+                        if not identity or digest(tmp)!=entry['original']:
+                            raise ValueError('원본 백업 검증 실패: '+entry['path'])
+                        # Publish without replacing a backup created during the copy.
+                        if os.name == 'nt':
+                            tmp.rename(b)
+                        else:
+                            os.link(tmp, b)
+                except FileExistsError:
+                    raise ValueError('기존 파일이나 링크를 보호하기 위해 변경하지 않습니다.')
+                published = file_identity(b)
+                if not published or published[:4] != identity[:4]:
                     raise ValueError('원본 백업 검증 실패: '+entry['path'])
+                entry['backup_identity'] = list(published)
+                backups_started.append(entry)
         for plan in plans.values():
             verify_target(roots, plan, plan['identity'])
         check_install(manager, game, slug, roots, recipe)
         # An independent OptiScaler install can finish during download or backup.
         check_opti_files(root, plans)
+        def verify_backup(backup):
+            if 'backup_identity' in backup and list(file_identity(backup_path(journal, backup, state)) or ()) != backup['backup_identity']:
+                raise ValueError('원본 백업 검증 실패: '+backup['path'])
+        for backup in backups_started:
+            verify_backup(backup)
         save(journal,state);wrote_journal=True
         # Always recheck the first commit, then throttle full Steam scans.
         checked = float('-inf')
@@ -385,16 +418,22 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                     check_install(manager, game, slug, roots, recipe)
                     checked = time.monotonic()
                 manager.update('apply','원본 파일 제외 중 · '+target.name)
-                target.unlink(missing_ok=True)
+                verify_backup(entry)
+                verify_target(roots, entry, plan['identity']).unlink()
+                committed += 1
                 continue
             target.parent.mkdir(parents=True,exist_ok=True)
             with staging_file(target, state) as tmp:
                 copied=manager.copy_progress(plan['source'],tmp,'apply','복사 중 · '+target.name,90,98,copied,write_bytes)
+                if digest(tmp) != entry['installed']:
+                    raise ValueError('작업 중 대상 파일이 변경되었습니다: ' + entry['path'])
                 if time.monotonic() - checked >= 1:
                     check_install(manager, game, slug, roots, recipe)
                     checked = time.monotonic()
+                verify_backup(entry)
                 verify_target(roots, entry, plan['identity'])
                 os.chmod(tmp,entry['mode']);os.replace(tmp,target)
+                committed += 1
         if state.get('launch_spec'):
             wait_for_launch(journal, state, 'install_launch_pending')
             manager.update('launch','Steam 시작 옵션 적용 중',99)
@@ -406,6 +445,10 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         rollback=''
         if wrote_journal and journal and journal.exists():
             try:
+                # The remaining targets may belong to another installer. Keep
+                # this boundary if the automatic recovery itself is interrupted.
+                state.update(phase='restoring', rollback_count=committed)
+                save(journal, state)
                 restore(manager,str(appid), rollback=True)
                 rollback=' 원본으로 복구했습니다.'
             except Exception as recover:
@@ -421,7 +464,10 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 if (not ready.exists() and not archive.is_symlink() and archive.is_file()
                         and archive.stat().st_nlink == 1 and digest(archive) == key):
                     archive.replace(ready)
-        manager.update('error',str(exc)+rollback)
+        if isinstance(exc, Cancelled) and not wrote_journal:
+            manager.update('cancelled', str(exc), 0)
+        else:
+            manager.update('error',str(exc)+rollback)
         return {'ok':False,'error':str(exc)+rollback}
     finally:
         if backups_started and not wrote_journal and not journal.exists():
@@ -467,7 +513,14 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
     build_changed = bool(state.get('build') and state['build'] != build)
     plan = []
     temps = set()
-    for entry in state['entries']:
+    entries = state['entries']
+    if 'rollback_count' in state:
+        count = state['rollback_count']
+        if type(count) is not int or not 0 <= count <= len(entries) or state.get('phase') != 'restoring':
+            raise ValueError('자동 복구 기록을 확인하세요. 백업을 보존했습니다.')
+        entries = entries[:count]
+        rollback = True
+    for entry in entries:
         target=target_path(roots[entry.get('scope','game')],entry['path'],entry.get('scope','game'))
         identity = file_identity(target)
         if state.get('transaction_id'):
@@ -479,8 +532,13 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
         current = digest(target) if identity else None
         if identity and current not in (entry['installed'],entry['original']):
             raise ValueError('게임 업데이트 또는 다른 모드가 변경한 파일입니다: '+entry['path'])
-        if entry['existed'] and not entry.get('original_link') and digest(backup_path(journal,entry,state))!=entry['original']:
-            raise ValueError('백업 파일 검증 실패: '+entry['path'])
+        if rollback and 'backup_identity' in entry and current == entry['original']:
+            continue  # This original is still intact. Cleanup respects the published backup identity.
+        if entry['existed'] and not entry.get('original_link'):
+            backup = backup_path(journal, entry, state)
+            entry['backup_identity'] = list(file_identity(backup) or ())
+            if digest(backup) != entry['original']:
+                raise ValueError('백업 파일 검증 실패: '+entry['path'])
         if not entry.get('original_link') and current == entry['original']:
             continue
         # Across updates we may remove our own unchanged additions, but never
@@ -494,7 +552,6 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
             raise ValueError('복구 중 게임 빌드가 변경되었습니다. 백업을 보존했습니다.')
 
     confirm_restore()
-    checked = time.monotonic()
     manager.update('restore','원본 복구 중',15)
     state.setdefault('transaction_id', uuid.uuid4().hex)
     state['phase']='restoring';save(journal,state)
@@ -503,6 +560,8 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
     total=sum(backup_path(journal,e,state).stat().st_size for e,_ in plan
               if e['existed'] and not e.get('original_link'));copied=0
     first_replace = True
+    # The first change may be deleting a mod-only file before any restore copy.
+    checked = float('-inf')
     for entry, identity in reversed(plan):
         if time.monotonic() - checked >= 1:
             confirm_restore()
@@ -534,6 +593,13 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
         wait_for_launch(journal, state, 'restore_launch_pending')
         manager.update('launch','Steam 시작 옵션 원상 복구 중',99)
         return {'ok':True,'launch_pending':True}
+    # A replaced original still needs its backup. Never overwrite a file
+    # another program changed before our own replacement could commit.
+    for entry in state['entries'][len(entries):]:
+        if entry['existed'] and not entry.get('original_link'):
+            target = target_path(roots[entry['scope']], entry['path'], entry['scope'])
+            if target.is_symlink() or not target.is_file() or digest(target) != entry['original']:
+                raise ValueError('작업 중 원본이 변경되어 백업을 보존했습니다: ' + entry['path'])
     complete_restore(journal, state)
     manager.update('done','원상 복구 완료',100)
     return {'ok':True}
@@ -556,8 +622,12 @@ def pending_launch(manager, appid=None):
             if phase in ('install_launch_pending','restore_launch_pending'):
                 if str(state['appid']) != path.parent.name:
                     raise ValueError('시작 옵션 기록의 게임 ID가 다릅니다.')
+                if phase == 'install_launch_pending' and (
+                        state.get('slug') in BLOCKED_SLUGS or str(state['appid']) == BLOCKED_APPID):
+                    continue  # A suspended install must not hide other pending restorations.
                 return dict(appid=str(state['appid']),slug=state.get('slug'),options=state['launch_after'] if phase=='install_launch_pending' else state['launch_before'],
-                            owner=state.get('launch_owner'),spec=state.get('launch_spec'),allowed=[state['launch_before'],state['launch_after']],phase=phase,task_id=task_identity(state))
+                            shortcut=bool(state.get('shortcut_root')), owner=state.get('launch_owner'),
+                            spec=state.get('launch_spec'),allowed=[state['launch_before'],state['launch_after']],phase=phase,task_id=task_identity(state))
         except (OSError, ValueError, AttributeError, KeyError, TypeError):
             if appid is not None:
                 raise

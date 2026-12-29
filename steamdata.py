@@ -8,8 +8,14 @@ import zlib
 def text_vdf(text, strict=False):
     tokens = re.finditer(r'"((?:[^"\\]|\\.)*)"|([{}])|//[^\n]*', text)
     root = {}; stack = [root]; key = None
+    end = 0
     for token in tokens:
+        if strict and '"' in text[end:token.start()]:
+            raise ValueError('Invalid Steam string')
+        end = token.end()
         value, brace = token.groups()
+        if value is None and brace is None:
+            continue  # A // comment does not alter the current key or nesting.
         if value is not None:
             value = value.replace('\\"', '"').replace('\\\\', '\\')
             if key is None:
@@ -22,7 +28,7 @@ def text_vdf(text, strict=False):
             raise ValueError('Invalid Steam configuration')
         elif brace == '}' and len(stack) > 1:
             stack.pop(); key = None
-    if strict and (len(stack) != 1 or key is not None):
+    if strict and (len(stack) != 1 or key is not None or '"' in text[end:]):
         raise ValueError('Incomplete Steam configuration')
     return root
 
@@ -70,31 +76,53 @@ def steam_root(home):
 
 
 def config_files(home, name):
-    return sorted((steam_root(home)/'userdata').glob('*/config/'+name),
-                  key=lambda p: p.stat().st_mtime, reverse=True)
+    times = {}
+    for path in (steam_root(home)/'userdata').glob('*/config/'+name):
+        try:
+            times[path] = path.stat().st_mtime
+        except OSError:
+            continue
+    return sorted(times, key=times.get, reverse=True)
+
+
+def valid_id(value):
+    return bool(re.fullmatch(r'[1-9][0-9]{0,9}', str(value))) and int(value) <= 0xffffffff
 
 
 def shortcuts(home, account_id=None):
+    if account_id is not None and not valid_id(account_id):
+        return []
     found = {}
     files = config_files(home, 'shortcuts.vdf') if account_id is None else [
         steam_root(home)/'userdata'/str(account_id)/'config/shortcuts.vdf']
     for file in files:
         try:
             values = binary_vdf(file.read_bytes()).get('shortcuts', {})
+            if not isinstance(values, dict):
+                continue
             for item in values.values():
-                if not isinstance(item, dict):
+                if not isinstance(item, dict) or not all(isinstance(item.get(key, ''), str)
+                        for key in ('appname', 'exe', 'startdir', 'launchoptions')):
                     continue
                 name = item.get('appname', ''); exe = item.get('exe', '').strip()
                 start = item.get('startdir', '').strip('" ')
+                appid = str(item.get('appid') or (zlib.crc32((exe+name).encode()) | 0x80000000))
+                if not name or not valid_id(appid):
+                    continue
                 match = re.match(r'"([^"\n]+)"|([^\s]+)', exe)
                 executable = (match.group(1) or match.group(2)) if match else ''
-                # Prefer the game executable's actual parent to launcher working directories.
-                root = Path(executable).parent if executable.lower().endswith('.exe') else Path(start)
-                if not name or not root.is_absolute() or not root.is_dir():
+                try:
+                    # Some shortcut managers save an unquoted executable path with spaces.
+                    if exe.lower().endswith('.exe') and exe != executable and Path(exe).is_absolute() and Path(exe).is_file():
+                        executable = exe
+                    root = Path(executable).parent if executable.lower().endswith('.exe') else Path(start)
+                    if not root.is_absolute() or not root.is_dir():
+                        continue
+                    root = root.resolve()
+                except (OSError, RuntimeError, ValueError):
                     continue
-                appid = str(item.get('appid') or (zlib.crc32((exe+name).encode()) | 0x80000000))
                 if appid not in found:
-                    found[appid] = dict(appid=appid, name=name, path=str(root.resolve()), build='',
+                    found[appid] = dict(appid=appid, name=name, path=str(root), build='',
                                         source='shortcut', shortcut_launch=item.get('launchoptions',''))
         except (OSError, ValueError, KeyError, struct.error):
             continue
@@ -103,9 +131,7 @@ def shortcuts(home, account_id=None):
 
 def launch_options(home, appid, account_id=None):
     """Never infer the active user from a file timestamp or another account."""
-    if not re.fullmatch(r'[1-9][0-9]{0,9}', str(account_id)) or int(account_id) > 0xffffffff:
-        return None
-    if not re.fullmatch(r'[1-9][0-9]{0,9}', str(appid)):
+    if not valid_id(account_id) or not valid_id(appid):
         return None
     if int(appid) >= 0x80000000:
         for game in shortcuts(home, account_id):

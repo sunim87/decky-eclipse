@@ -34,6 +34,73 @@ class DiscoveryTests(unittest.TestCase):
             encoding='utf8')
         return root
 
+    def test_fix4_running_signed_shortcut_blocks_changes(self):
+        proc = self.base / "proc"
+        pid = proc / "789"
+        pid.mkdir(parents=True)
+        (pid / "environ").write_bytes(b"SteamAppId=-123\0")
+        (pid / "cmdline").write_bytes(b"wine")
+        with patch.object(eclipse, "Path", return_value=proc):
+            with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
+                self.manager.stopped(str(2**32-123),self.home)
+
+    def test_running_wine_game_matches_directory_not_prefix(self):
+        proc = self.base / "proc"
+        pid = proc / "789"
+        pid.mkdir(parents=True)
+        (pid / "environ").write_bytes(b"")
+        root = "/home/deck/steamapps/common/Example"
+        with patch.object(eclipse, "Path", return_value=proc):
+            (pid / "cmdline").write_bytes(b"wine\0/home/deck/steamapps/common/Example Demo/Game.exe\0")
+            self.manager.stopped("123", root)
+            for path in [root + "/Game.exe", "Z:" + root.replace("/", "\\") + "\\Game.exe", root + "\0Game.exe"]:
+                (pid / "cmdline").write_bytes(b"wine\0" + path.encode() + b"\0")
+                with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
+                    self.manager.stopped("123", root)
+
+    def test_wine_game_is_detected_even_when_process_environment_denied(self):
+        proc = self.base / "proc"
+        pid = proc / "789"
+        pid.mkdir(parents=True)
+        (pid / "cmdline").write_bytes(b"wine\0/home/deck/Example/Game.exe\0")
+        read = Path.read_bytes
+        def restricted(path):
+            if path.name == "environ":
+                raise PermissionError("environment unreadable")
+            return read(path)
+        with patch.object(eclipse, "Path", return_value=proc), patch.object(Path, "read_bytes", restricted):
+            with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
+                self.manager.stopped("123", "/home/deck/Example")
+            self.manager.stopped("123", "/home/deck/Other")
+
+    def test_only_root_steam_fields_select_game_and_build(self):
+        self.steam("42", "True Game", "101")
+        (self.apps / "common/Other Game").mkdir()
+        manifest = self.apps / "appmanifest_42.acf"
+        manifest.write_text('"AppState" { ' + manifest.read_text() +
+                            ' "UserConfig" { "buildid" "777" "installdir" "Other Game" } }')
+        game = self.manager.steam_games(self.home)["42"]
+        self.assertEqual(game["build"], "101")
+        self.assertEqual(Path(game["path"]).name, "True Game")
+        manifest.write_text(manifest.read_text()[:-1])
+        self.assertNotIn("42", self.manager.steam_games(self.home))
+
+    def test_shortcut_listing_omits_launch_options_and_unusable_ids(self):
+        game = dict(name='Example', path=str(self.home), build='', source='shortcut',
+                    shortcut_launch='CUSTOM=example %command%')
+        shortcuts = [dict(game, appid=appid) for appid in ('0','001','4294967296','4000000000')]
+        with patch('steamdata.shortcuts', return_value=shortcuts):
+            games = self.manager.games()
+        self.assertNotIn('shortcut_launch', games[0])
+        self.assertEqual([g['appid'] for g in games], ['4000000000'])
+
+    def test_runtime_names_and_invalid_steam_ids(self):
+        for appid, name in [('01','Bad ID'), ('4294967296','Overflow'), ('0','Missing'),
+                            ('12','Steam Linux Runtime3.0 (sniper)'), ('13','Steam Linux Runtime4.0'),
+                            ('14','Proton Pulse')]:
+            self.steam(appid,name)
+        self.assertEqual([g['name'] for g in self.manager.games()], ['Proton Pulse'])
+
     def test_steam_id_must_match_and_shortcut_only_cannot_claim_steam_app(self):
         self.steam('99', 'Dying Light The Beast', '20432820')
         self.steam('98', 'Alan Wake 2')
@@ -52,6 +119,20 @@ class DiscoveryTests(unittest.TestCase):
             game = self.manager.game('555')
         self.assertTrue(game['verification_pending'])
         self.assertFalse(game['can_install'])
+
+    def test_pending_release_without_a_version_has_a_localizable_notice(self):
+        self.steam("1285190", "Borderlands 4", "26007962")
+        items = self.manager.catalog()["items"]
+        release = next(x for x in items if x["slug"] == "borderlands-4")
+        for version in (None, "  ", " 1.12 "):
+            with self.subTest(version=version):
+                pending = dict(release, slug="unreviewed-variant", appid=None, supported=False,
+                               gameVersionEn=version)
+                with patch.object(self.manager, "catalog", return_value={"items": [release, pending]}):
+                    game = self.manager.game("1285190")
+                expected = "새 배포본 1.12 · 검증 대기" if version and version.strip() else "새 배포본 · 검증 대기"
+                self.assertIn(expected, game["notes"])
+                self.assertEqual(game["mod_slug"], "borderlands-4")
 
     def test_malformed_library_item_journal_and_cache_are_isolated(self):
         self.steam('2358720', 'Game A', '21393610')
@@ -101,6 +182,23 @@ class DiscoveryTests(unittest.TestCase):
         self.assertNotIn(removed, restarted.recipes)
         self.assertTrue(restarted.catalog()["needs_refresh"])
 
+    def test_partial_refresh_after_success_retries_until_both_sources_recover(self):
+        rules = self.manager.recipes
+        with patch.object(eclipse, 'fetch_json', side_effect=[rules, self.items]):
+            self.assertFalse(self.manager.catalog(True)['needs_refresh'])
+        for responses in ([OSError('offline'), self.items], [rules, OSError('offline')]):
+            with patch.object(eclipse, 'fetch_json', side_effect=responses):
+                update = self.manager.catalog(True)
+            self.assertTrue(update['error'])
+            self.assertTrue(update['needs_refresh'])
+            self.manager = self.reopen()
+            self.assertTrue(self.manager.catalog()['needs_refresh'])
+            self.assertTrue(self.manager.catalog()['items'])
+            self.assertEqual(self.manager.recipes, rules)
+            with patch.object(eclipse, 'fetch_json', side_effect=[rules, self.items]):
+                self.assertFalse(self.manager.catalog(True)['needs_refresh'])
+            self.assertFalse(self.reopen().catalog()['needs_refresh'])
+
     def test_integrated_source_and_independent_cache(self):
         marker = self.settings/'refresh-version.json'
         eclipse.save(marker, "0.2.8")
@@ -147,6 +245,9 @@ class DiscoveryTests(unittest.TestCase):
                 game = self.manager.game(appid)
                 self.assertEqual(game['mod_slug'], 'cyberpunk-2077-2')
                 self.assertEqual({v['mod_slug'] for v in game['variants']}, {'cyberpunk-2077', 'cyberpunk-2077-2'})
+                self.assertEqual(game['supported_builds'], self.manager.recipes[game['mod_slug']]['builds'])
+                for variant in game['variants']:
+                    self.assertEqual(variant['supported_builds'], self.manager.recipes[variant['mod_slug']]['builds'])
                 self.assertTrue(self.manager.game(appid, 'cyberpunk-2077')['can_install'])
                 self.assertIsNone(self.manager.game(appid, 'black-myth-wukong'))
 

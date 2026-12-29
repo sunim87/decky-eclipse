@@ -22,13 +22,13 @@
 
 ## 릴리스
 
-v0.2.6부터 새로고침은 기본 브랜치의 `recipes.json`을 설치 규칙으로 사용합니다.
+독립형 소스와 설치 ZIP은 `sunim87/decky-eclipse`에 게시합니다. v0.2.9부터 새로고침은 [Decky Proton FSR의 설치 규칙](https://github.com/sunim87/decky-proton-fsr/blob/main/eclipse_mod/recipes.json)을 사용합니다. 독립형의 `recipes.json`과 `catalog.json`은 동봉용이며, 릴리스 전에 통합본의 검증된 자료와 대조하세요.
 새 배포본의 압축 해시, 파일 경로, 지원 빌드, 설치·복구를 검증하고 규칙과 배포 목록을 함께 갱신하세요.
 기존 형식으로 설치할 수 있는 모드의 추가·교체는 플러그인 릴리스 없이 배포할 수 있습니다.
 
 1. `package.json`과 `package-lock.json`의 버전을 함께 변경합니다.
 2. `CHANGELOG.md`와 지원 목록을 갱신합니다.
-3. 검사 후 커밋하고 `v0.2.8` 형태의 태그를 푸시합니다.
+3. 검사 후 커밋하고 `v0.2.12` 형태의 태그를 푸시합니다.
 4. Release workflow가 검사·빌드 후 ZIP과 SHA-256을 게시합니다. Actions와 Release 결과를 확인하세요.
 
 라이선스가 적용되는 외부 실행 파일과 CA 묶음을 바꾸면 출처·라이선스도 함께 갱신해야 합니다. ECLIPSE 모드 자체는 Git 저장소와 릴리스 ZIP에 포함하지 않습니다.

@@ -1,4 +1,4 @@
-# 자동 설치 지원 게임 59개 · 배포본 61개
+# 자동 설치 지원 게임 60개 · 배포본 62개
 
 모든 항목에 자동 다운로드·압축 해제·백업·적용·원상 복구 규칙이 있습니다. 지원 버전과 제작자의 조건은 아래를 확인하세요. 실제 Steam Deck 게임 플레이 호환성은 별도로 확인해야 합니다.
 
@@ -9,6 +9,7 @@
 | Aphelion | 1966410 | 22817886 | 1 | Aphelion |
 | Avowed | 2457220 | 21896425 | 1 | Avowed |
 | Black Myth: Wukong | 2358720 | 21393610 | 2 | Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026/For Licence/Black Myth Wukong |
+| Borderlands 4 | 1285190 | 26007962 (v1.11) | 1 | Borderlands 4 |
 | Burnout Paradise Remastered | 1238080 | Pirated copy of the game, version - 1.0.0.0 | 3 | Burnout Paradise Remastered |
 | Carmageddon: Rogue Shift | 1712100 | 22096863 | 4 | Carmageddon Rogue Shift |
 | Clair Obscur: Expedition 33 | 1903340 | 23765773 | 8 | Clair Obscur Expedition 33 |

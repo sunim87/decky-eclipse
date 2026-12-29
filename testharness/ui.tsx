@@ -2,23 +2,24 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Content } from '../src/Content';
-import { currentLaunchOptions, syncLaunch } from '../src/launch';
+import { currentLaunchOptions, syncLaunch, verificationClock } from '../src/launch';
 
+verificationClock.wait = async () => {};
 const newer = { appid:'5', name:'Multi Game', build:'500', installed:false, mod_available:true,
   mod_slug:'newer', mod_version:'2.5', can_install:true, support_reason:'지원' };
-const older = {...newer, mod_slug:'older', mod_version:'2.3'};
+const older = {...newer, mod_slug:'older', mod_version:'2.3', mod_title:'두 번째 배포본'};
 const fixture = [
   {...newer, variants:[newer, older]},
   { appid:'6', name:'Held Game', build:'600', installed:true, mod_available:false,
     mod_slug:'held', can_install:false, blocked_reason:'신규 설치를 보류합니다.' },
-  { appid:'1', name:'Supported Game', build:'100', installed:false, mod_available:true,
-    mod_slug:'supported', mod_version:'1.0', can_install:true, support_reason:'자동 설치 가능', launch_required:true, launch_pending:false },
+  { appid:'1', path:'/games/one', name:'Supported Game', build:'100', installed:false, mod_available:true,
+    mod_slug:'supported', mod_version:'1.0', installed_slug:'supported-old', installed_version:'0.8', can_install:true, support_reason:'자동 설치 가능', launch_required:true, launch_pending:false },
   { appid:'2', name:'Unsupported Game', build:'200', installed:false, mod_available:false,
     mod_slug:null, can_install:false, support_reason:'배포 목록에서 찾지 못했습니다.' },
   { appid:'3', name:'Pending Game', build:'300', installed:false, mod_available:true,
     mod_slug:'pending', verification_pending:true, can_install:false, support_reason:'자동 설치 규칙 검증 대기 중입니다.' },
   { appid:'4', name:'Mismatch Game', build:'400', installed:false, mod_available:true, build_mismatch:true,
-    mod_slug:'mismatch', mod_version:'Build 401', can_install:true, support_reason:'지원 빌드: 401' },
+    mod_slug:'mismatch', supported_builds:['401','402'], mod_version:'1.5. Build - 401.', can_install:true, support_reason:'지원 빌드: 401' },
 ];
 const supportedGame=fixture.find(g=>g.appid==='1')!;
 const mismatchGame=fixture.find(g=>g.appid==='4')!;
@@ -51,8 +52,14 @@ const refreshed:boolean[]=[];
     progress={phase:'done',message:'시작 옵션 설정 완료',percent:100,appid:'1'};
     return {ok:true};
   },
-  fail_launch: async (message: string) => { progress={...progress,phase:'error',message}; return {ok:false}; },
-  apply: async (slug: string, appid: string, launchBefore: string, allowMismatch:boolean) => {
+  fail_launch: async (message:string, appid:string, taskId:string) => {
+    if (progress.phase==='launch' && appid===progress.appid && taskId===pendingTask?.task_id)
+      progress={...progress,phase:'error',message};
+    return {ok:false};
+  },
+  apply: async (slug: string, appid: string, launchBefore: string, allowMismatch:boolean,
+                owner:number|null, build:string, path:string) => {
+    if (appid === '1') assert.deepEqual([owner,build,path],[123,'100','/games/one']);
     if (appid==='5') {
       calls.push('variant:'+slug);
       return {ok:true};
@@ -76,6 +83,7 @@ const refreshed:boolean[]=[];
   },
 };
 (globalThis as any).g_AccountID = 123;
+globalThis.requestAnimationFrame = callback => window.setTimeout(()=>callback(0), 0);
 window.HTMLElement.prototype.scrollIntoView = () => {};
 const host = document.createElement('div');
 document.body.append(host);
@@ -92,13 +100,88 @@ const poll = async () => { await act(async () => { await new Promise(resolve => 
 await act(async () => { root.render(<Content />); await tick(); });
 assert.ok(host.textContent?.includes('6개 게임'));
 assert.deepEqual(refreshed,[false,true]);
-const green = [...host.querySelectorAll('span')].find(s => s.textContent === '● 지원');
-const red = [...host.querySelectorAll('span')].find(s => s.textContent === '● 지원안함');
+const green = [...host.querySelectorAll('span')].find(s => s.textContent === '지원');
+const red = [...host.querySelectorAll('span')].find(s => s.textContent === '지원안함');
 assert.equal(green?.style.color, 'rgb(114, 230, 160)');
 assert.equal(red?.style.color, 'rgb(255, 136, 136)');
-const orange = [...host.querySelectorAll('span')].find(s => s.textContent === '● 빌드 다름');
+const orange = [...host.querySelectorAll('span')].find(s => s.textContent === '빌드 다름');
 assert.equal(orange?.style.color, 'rgb(255, 180, 84)');
-assert.ok(host.textContent?.includes('빌드 다름 1개'));
+await click('빌드 다름 1');
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,1);
+assert.ok(host.textContent?.includes('Mismatch Game'));
+await click('전체 6');
+const search = async (text:string) => act(async () => {
+  const input = host.querySelector('input')!;
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+  input.dispatchEvent(new window.Event('input', {bubbles:true}));
+  await tick();
+});
+await search('Ｍｕｌｔｉ™-Ｇａｍｅ');
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,1);
+assert.ok(host.textContent?.includes('Multi Game'));
+await search('두번째');
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,1);
+assert.ok(host.textContent?.includes('Multi Game'));
+await search('2.3');
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,1);
+assert.ok(host.textContent?.includes('Multi Game'));
+await search('402');
+assert.ok(host.textContent?.includes('Mismatch Game'));
+await search('');
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,6);
+await click('지원 2');
+assert.ok(button('빌드 다름 1'));
+await search('missing');
+await click('전체 게임 보기');
+assert.equal(document.activeElement,button('전체 6'));
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,6);
+const backend = (globalThis as any).backend;
+const controls:string[]=[];
+const job={phase:'download',token:'a',slug:'supported',appid:'1',percent:28,message:'다운로드 중',received:1048576};
+const second={...job,slug:'newer',appid:'5',token:'b'};
+backend.download_control=async(token:string,action:string)=>{controls.push(token+':'+action);return true;};
+// A foreground installer can still need the network while preparing its next archive.
+backend.status=async()=>({...progress,phase:'verify',appid:'4',jobs:[job,{...second,appid:'6'}],network_reserved:true});
+await poll();
+await click('Multi Game');
+assert.equal(button('다운로드만 하기').disabled,true);
+backend.status=async()=>({...progress,phase:'verify',appid:'4',jobs:[job,{...second,appid:'6'}],network_reserved:false});
+await poll();
+assert.equal(button('다운로드만 하기').disabled,false);
+await click('설치된 게임 목록');
+backend.status=async()=>({...progress,jobs:[job,second]});
+await poll();
+assert.equal(host.querySelectorAll('[role=progressbar]').length,2);
+assert.equal(host.querySelectorAll('.transferControl').length,0);
+await click('다운로드 작업 2/3');
+await click('일시정지');
+await click('일시정지');
+assert.deepEqual(controls,['a:pause']);
+backend.status=async()=>({...progress,jobs:[{...job,paused:true},second]});
+await poll();
+await click('취소');
+assert.ok(document.querySelector('[role=dialog]')?.textContent?.includes('1.0 MiB'));
+await click('돌아가기');
+assert.deepEqual(controls,['a:pause']);
+await click('취소');
+await click('다운로드 취소');
+assert.deepEqual(controls,['a:pause','a:cancel']);
+backend.status=async()=>({...progress,jobs:[{...job,phase:'cancelled'}],cached:['older']});
+await poll();
+assert.equal(host.querySelectorAll('[role=progressbar]').length,0);
+assert.match(host.textContent!,/2.3 · 다운로드 완료/);
+backend.status=async()=>({...progress});
+await poll();
+backend.status=async()=>({...progress,jobs:[{...second,slug:'older',phase:'error',message:'파일 검사 실패'}]});
+await poll();
+assert.match(button('Multi Game').textContent!, /다운로드 실패/);
+await click('Multi Game');
+assert.equal(button('2.3').getAttribute('aria-pressed'),'true');
+assert.match(host.textContent!, /파일 검사 실패/);
+await click('설치된 게임 목록');
+assert.equal(document.activeElement,button('Multi Game'));
+backend.status=async()=>({...progress});
+await poll();
 await click('지원 2');
 assert.ok(!host.textContent?.includes('Mismatch Game'));
 assert.ok(host.textContent?.includes('Supported Game'));
@@ -109,13 +192,23 @@ await click('전체 6');
 await click('Supported Game');
 assert.ok(host.textContent?.includes('게임 설정'));
 assert.equal(button('모드 다운로드 및 설치').disabled, false);
-assert.equal(button('원상 복구').disabled, true);
+assert.equal(host.querySelector('.eclipseRestore'),null);
+let finishReading!: () => void;
+const apps = (globalThis as any).SteamClient.Apps;
+const readOptions = apps.GetAppLaunchOptions;
+apps.GetAppLaunchOptions = () => new Promise(resolve=>{finishReading=()=>resolve(options);});
+button('모드 다운로드 및 설치').focus();
 await click('모드 다운로드 및 설치');
+assert.equal(host.querySelector('.eclipseDownload,.eclipseInstall'),null);
+assert.equal(document.activeElement,button('설치된 게임 목록'));
+assert.equal(calls.length,0);
+apps.GetAppLaunchOptions = readOptions;
+await act(async()=>{finishReading();await tick();});
 assert.equal(document.querySelector('[role=dialog]'),null);
 await poll();
 assert.equal(host.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'), '42');
-assert.ok(host.textContent?.includes('다운로드 중 · 40 MB'));
-assert.equal(button('모드 다운로드 및 설치').disabled, true);
+assert.match(host.textContent!,/다운로드 후 자동 설치.*다운로드 중 · 40 MB/);
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
 assert.deepEqual(calls, ['apply:supported:1']);
 await act(async () => {
   supportedGame.installed = true;
@@ -125,8 +218,19 @@ await act(async () => {
 });
 assert.equal(button('원상 복구').disabled, false);
 assert.equal(options,'SteamDeck="0" '+originalOptions);
-assert.equal(host.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'), '100');
-await click('원상 복구'); await poll();
+assert.equal(host.querySelector('.result')?.textContent,'시작 옵션 설정 완료');
+await click('원상 복구');
+assert.ok(document.querySelector('[role=dialog]')?.textContent?.includes('Supported Game'));
+assert.match(document.querySelector('[role=dialog]')!.textContent!, /supported-old · 0\.8/);
+assert.ok(!document.querySelector('[role=dialog]')!.textContent!.includes('1.0'));
+await click('취소');
+assert.ok(!calls.includes('restore:1'));
+await click('원상 복구');
+supportedGame.build='101';
+await click('복구 실행');
+assert.ok(!calls.includes('restore:1'));
+assert.ok(host.textContent?.includes('설치 상태가 바뀌었습니다'));
+await click('원상 복구'); await click('복구 실행'); await poll();
 assert.equal(host.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'), '67');
 assert.ok(host.textContent?.includes('원본 복사 중'));
 await act(async () => {
@@ -135,22 +239,26 @@ await act(async () => {
   progress = {phase:'done', message:'원상 복구 완료', percent:100, appid:'1'};
   finish({ok:true}); await tick();
 });
-assert.equal(button('원상 복구').disabled, true);
+assert.equal(host.querySelector('.eclipseRestore'),null);
 assert.equal(options,originalOptions);
 await click('설치된 게임 목록');
 await click('Unsupported Game');
-assert.equal(button('모드 다운로드 및 설치').disabled, true);
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
 assert.equal(host.querySelector('[role=progressbar]'), null); // Other games do not inherit stale work.
 await click('설치된 게임 목록'); await click('Pending Game');
 assert.ok(host.textContent?.includes('검증 대기'));
-assert.equal([...host.querySelectorAll('span')].find(s => s.textContent === '● 검증 대기')?.style.color,'rgb(255, 180, 84)');
-assert.equal(button('모드 다운로드 및 설치').disabled, true);
+assert.equal([...host.querySelectorAll('span')].find(s => s.textContent === '검증 대기')?.style.color,'rgb(255, 180, 84)');
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
 await click('설치된 게임 목록'); await click('Mismatch Game');
-assert.equal([...host.querySelectorAll('span')].find(s => s.textContent === '● 빌드 다름')?.style.color,'rgb(255, 180, 84)');
+assert.equal([...host.querySelectorAll('span')].find(s => s.textContent === '빌드 다름')?.style.color,'rgb(255, 180, 84)');
 assert.equal(button('모드 다운로드 및 설치').disabled,false);
 const beforeCancel=calls.length;
 await click('모드 다운로드 및 설치');
 assert.ok(document.querySelector('[role=dialog]')?.textContent?.includes('설치된 게임 버전과 모드 지원 버전이 다릅니다. 설치하시겠습니까?'));
+assert.match(document.querySelector('[role=dialog]')!.textContent!, /Mismatch Game.*400.*401, 402.*1\.5/);
+assert.doesNotMatch(document.querySelector('[role=dialog]')!.textContent!, /Build - 401/);
+await act(tick);
+assert.equal(document.activeElement,button('아니오'));
 await click('아니오');
 assert.equal(document.querySelector('[role=dialog]'),null);
 assert.equal(calls.length,beforeCancel);
@@ -158,11 +266,13 @@ assert.equal(mismatchGame.installed,false);
 await click('모드 다운로드 및 설치'); await click('예');
 assert.equal(document.querySelector('[role=dialog]'),null);
 assert.equal(calls.at(-1),'apply:mismatch:4:true');
-assert.equal(button('설치됨').disabled,true);
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
+assert.ok(host.textContent?.includes('적용됨'));
 assert.equal(button('원상 복구').disabled,false);
 await click('설치된 게임 목록'); await click('Held Game');
-assert.ok(host.textContent?.includes('● 설치 보류'));
-assert.equal(button('설치됨').disabled,true);
+assert.ok(host.textContent?.includes('설치 보류'));
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
+assert.ok(host.textContent?.includes('적용됨'));
 assert.equal(button('원상 복구').disabled,false);
 await click('설치된 게임 목록'); await click('Multi Game');
 await click('2.3');
@@ -176,7 +286,6 @@ await assert.rejects(syncLaunch('1'),/변경/);
 assert.equal(options,'USER CHANGED THIS');
 assert.ok(pendingTask);
 // Reopening Decky with a pending task must lock restore until Steam readback completes.
-const backend = (globalThis as any).backend;
 const steam = (globalThis as any).SteamClient;
 const originalApps = steam.Apps;
 const on = 'SteamDeck="0" '+originalOptions;
@@ -203,7 +312,7 @@ await click('원상 복구');
 assert.equal(calls.length,previous);
 await act(async () => { release();await new Promise(resolve=>setTimeout(resolve,200)); });
 assert.equal(writes,1);
-assert.equal(reads,3);
+assert.equal(reads,5);
 assert.equal(pendingTask,null);
 assert.equal(button('원상 복구').disabled,false);
 await act(async () => reopen.unmount());
@@ -267,10 +376,12 @@ progress={phase:'download',message:'다운로드 중',percent:10,appid:'1'};
 supportedGame.installed=false;
 supportedGame.launch_pending=false;
 options=originalOptions;
+const refreshCount=refreshed.length;
+firstLoad=true;
 const interrupted=createRoot(host);
 await act(async()=>{ interrupted.render(<Content />);await tick(); });
 await click('Supported Game');
-assert.equal(button('모드 다운로드 및 설치').disabled,true);
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
 supportedGame.installed=true;
 supportedGame.launch_pending=true;
 pendingTask=task;
@@ -279,6 +390,7 @@ await poll();
 assert.equal(options,on);
 assert.equal(pendingTask,null);
 assert.equal(button('원상 복구').disabled,false);
+assert.deepEqual(refreshed.slice(refreshCount),[false,true]);
 await act(async()=>interrupted.unmount());
 
 // No pending Steam options should be changed when the SD card isn't mounted.
@@ -286,7 +398,8 @@ pendingTask={...task,appid:'999'};
 const absent=createRoot(host);
 await act(async()=>{ absent.render(<Content />);await tick(); });
 assert.ok(host.textContent?.includes('Steam 앱 999'));
-assert.equal(button('게임 및 배포 목록 새로고침').disabled,false);
+assert.equal(button('새로고침').disabled,false);
+assert.equal(button('새로고침').getAttribute('aria-label'),'게임 및 배포 목록 새로고침');
 assert.equal(pendingTask.appid,'999');
 await act(async()=>absent.unmount());
 
@@ -300,16 +413,148 @@ await click('Supported Game');
 assert.equal(button('원상 복구').disabled,false);
 await act(async()=>offline.unmount());
 
+// Initial status may be hashing a large cache. Do not hide the library or start a write.
+let firstStatus!: () => void;
+backend.catalog=async()=>({});
+backend.status=()=>new Promise(resolve=>{firstStatus=()=>resolve(progress);});
+const slow=createRoot(host);
+await act(async()=>{slow.render(<Content/>);await tick();});
+await search('Mismatch Game');
+assert.equal(host.querySelectorAll('[data-eclipse-id]').length,1);
+await click('Mismatch Game');
+assert.equal(button('원상 복구').disabled,true);
+await act(async()=>{firstStatus();await tick();});
+assert.equal(button('원상 복구').disabled,false);
+await act(async()=>slow.unmount());
+
+// The library stays searchable through a status outage. Polls recover without replaying writes.
+const timeout=async()=>{throw Error('상태 응답 없음');};
+backend.status=timeout;
+const reconnect=createRoot(host);
+await act(async()=>{reconnect.render(<Content/>); await tick();});
+await click('Supported Game');
+assert.equal(button('원상 복구').disabled,true);
+assert.match(host.textContent!,/연결을 다시/);
+backend.status=async()=>({...progress,file_busy:true});
+await poll();
+assert.equal(button('원상 복구').disabled,true);
+backend.status=async()=>({...progress,file_busy:false});
+await poll();
+assert.equal(button('원상 복구').disabled,false);
+assert.doesNotMatch(host.textContent!,/연결을 다시/);
+await click('설치된 게임 목록');
+await click('Multi Game');
+backend.status=async()=>({phase:'done',appid:'5',message:'지난 작업',percent:100,jobs:[{...second,speed:1048576,eta:8}]});
+await poll();
+assert.match(host.textContent!,/다운로드만.*1\.00 MiB\/s/);
+assert.doesNotMatch(host.textContent!,/지난 작업/);
+backend.status=timeout;
+await poll();
+assert.match(host.textContent!,/연결을 다시/);
+assert.doesNotMatch(host.textContent!,/MiB\/s/);
+assert.equal(button('일시정지').disabled,true);
+backend.status=async()=>({phase:'extract',appid:'5',message:'압축 해제 중',slug:'older',percent:75});
+await poll();
+assert.match(host.textContent!,/압축 해제 중/);
+assert.doesNotMatch(host.textContent!,/다운로드 진행 중|연결을 다시/);
+assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload,.variantChoice'),null);
+backend.status=async()=>({...progress});
+await poll();
+assert.equal(button('2.3').getAttribute('aria-pressed'),'true');
+await act(async()=>reconnect.unmount());
+
 // Disk fallback receives only the active account. Ambiguous reads fail closed.
 steam.Apps={SetAppLaunchOptions:()=>{}};
 backend.read_launch_options=async (_appid:string,account:string|null)=>account==='123'?'user':null;
 await assert.rejects(currentLaunchOptions('1'),/확인하지/);
 steam.WebChat={GetCurrentUserAccountID:async()=>123};
 assert.equal(await currentLaunchOptions('1'),'user');
+await assert.rejects(currentLaunchOptions('1',true),/확인하지/);
 steam.WebChat={GetCurrentUserAccountID:async()=>456};
 backend.read_launch_options=async ()=>'another account';
 await assert.rejects(currentLaunchOptions('1'),/계정/);
 steam.WebChat={GetCurrentUserAccountID:async()=>123};
 backend.read_launch_options=async ()=>{(globalThis as any).g_AccountID=456;return 'stale';};
 await assert.rejects(currentLaunchOptions('1'),/계정/);
+(globalThis as any).g_AccountID=123;
+
+// Steam can publish one optimistic echo and then revert to the previous value.
+const { Router: launchRouter } = await import('@decky/ui');
+let sample=0, dispatches=0, acknowledgements=0;
+backend.launch_task=async()=>task;
+backend.finish_launch=async()=>{++acknowledgements;return {ok:true};};
+backend.fail_launch=async()=>{throw Error('disconnected');};
+steam.Apps={
+  GetAppLaunchOptions:async()=>++sample===3 ? on : originalOptions,
+  SetAppLaunchOptions:()=>{++dispatches;},
+};
+await assert.rejects(syncLaunch('1'),/저장을 확인하지/);
+assert.equal(dispatches,1);
+assert.equal(acknowledgements,0);
+
+// Never authorize a write when live readers disagree, even with a matching disk cache.
+steam.Apps.RegisterForAppDetails=(id:number,cb:any)=>{
+  cb({unAppID:id,strLaunchOptions:'stale'});
+  return {unregister(){}};
+};
+await assert.rejects(syncLaunch('1'),/확인하지/);
+assert.equal(dispatches,1);
+
+// Both legacy signed IDs and low-ID non-Steam shortcuts require the shortcut setter.
+for (const appid of ['4294967295','42']) {
+  const restoreTask={...task,appid,phase:'restore_launch_pending',shortcut:appid==='42'};
+  backend.launch_task=async()=>restoreTask;
+  launchRouter.MainRunningApp={appid:Number(appid)|0};
+  await assert.rejects(syncLaunch(appid,true),/종료/);
+  launchRouter.MainRunningApp=undefined;
+  let shortcut=originalOptions, count=0, unregistered=0;
+  steam.Apps={
+    RegisterForAppDetails:(id:number,cb:any)=>{
+      cb({unAppID:id|0,strLaunchOptions:'wrong field',strShortcutLaunchOptions:shortcut});
+      return {unregister(){++unregistered;}};
+    },
+    SetShortcutLaunchOptions:async (id:number,value:string)=>{
+      assert.equal(String(id),appid);
+      ++count; shortcut=value; throw Error('lost reply');
+    },
+  };
+  await syncLaunch(appid,true);
+  assert.equal(count,1);
+  assert.equal(shortcut,on);
+  assert.equal(unregistered,5);
+}
+assert.equal(acknowledgements,2);
+
+const frameBefore='WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command%';
+backend.launch_task=async()=>({...task,phase:'restore_launch_pending',allowed:[frameBefore],options:'mako-run %command%'});
+steam.Apps={GetAppLaunchOptions:async()=>frameBefore,SetAppLaunchOptions:()=>{++dispatches;}};
+await assert.rejects(syncLaunch('1',true),/프레임 생성/);
+assert.equal(dispatches,1);
+// Steam identity sources reconnect separately. Never write under a mixed account.
+{
+  let changedWrites=0;
+  backend.launch_task=async()=>task;
+  steam.Apps={GetAppLaunchOptions:async()=>originalOptions,SetAppLaunchOptions:()=>{++changedWrites;}};
+  (globalThis as any).App={m_CurrentUser:{strSteamID:'76561197960266184',accountid:456}};
+  await assert.rejects(syncLaunch('1'),/계정/);
+  delete (globalThis as any).App;
+  assert.equal(changedWrites,0);
+
+  // The pending operation can change while waiting for Steam's second reply.
+  let latestTask=task, liveReads=0;
+  backend.launch_task=async()=>latestTask;
+  steam.Apps.GetAppLaunchOptions=async()=>{
+    if (++liveReads===2) latestTask={...task,task_id:'replaced'};
+    return originalOptions;
+  };
+  await assert.rejects(syncLaunch('1'),/작업이 변경/);
+  assert.equal(changedWrites,0);
+
+  // A string is not a list of exact allowed values. In particular it always contains "".
+  backend.launch_task=async()=>({...task,allowed:'unrelated'});
+  steam.Apps.GetAppLaunchOptions=async()=>'';
+  await assert.rejects(syncLaunch('1'),/변경|작업 정보/);
+  assert.equal(changedWrites,0);
+}
+
 console.log('UI PASS: first refresh, badges, variants, progress, confirmation, task IDs, readback, retry, remount, offline SD, active user');

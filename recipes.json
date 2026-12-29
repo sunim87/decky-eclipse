@@ -24,6 +24,28 @@
     "size": 443721326,
     "url": "https://file.steamdeckbase.org/Eclipse_Mods/Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026.7z"
   },
+  "borderlands-4": {
+    "appid": "1285190",
+    "builds": [
+      "26007962"
+    ],
+    "payload": "Borderlands 4",
+    "files": [
+      "OakGame/Content/Paks/pakchunk0-Windows_24_P.pak"
+    ],
+    "anchors": [],
+    "anchor_dirs": [
+      "OakGame/Content/Paks"
+    ],
+    "unpacked_size": 48121,
+    "version": "1.11. Build - 26007962",
+    "notes": [
+      "제작자는 해상도 스케일링에 TSR 사용을 권장합니다."
+    ],
+    "sha256": "0fed194116f4f4690e43b97d668ab331d5555790c5b870fa84f975123b10e4e0",
+    "size": 22858443,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Borderlands_4_v1.11_Graphics_Opt_Mod_27.12.2026.rar"
+  },
   "hogwarts-legacy": {
     "appid": "990080",
     "builds": [],

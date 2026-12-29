@@ -9,9 +9,12 @@ import ssl
 from functools import lru_cache
 import subprocess
 import threading
+import uuid
 import unicodedata
 import urllib.parse
 import urllib.request
+
+from steamdata import valid_id
 
 SOURCE = 'https://steamdeckbase.org/optimization'
 RECIPES_URL = 'https://raw.githubusercontent.com/sunim87/decky-proton-fsr/main/eclipse_mod/recipes.json'
@@ -22,7 +25,7 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = '0.2.9'
+REFRESH_VERSION = '0.2.12'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -44,6 +47,14 @@ def https_context():
     return context
 
 
+def process_ids(appid):
+    """Steam may publish a shortcut as a signed 32-bit ID."""
+    ids = {str(appid).encode()}
+    if valid_id(appid) and int(appid) >= 0x80000000:
+        ids.add(str(int(appid) - 0x100000000).encode())
+    return ids
+
+
 def game_key(name):
     # Exact title matching after punctuation/case normalization, never fuzzy matching.
     name = name.replace('™', '').replace('®', '').replace('©', '')
@@ -58,7 +69,7 @@ def is_steam_tool(name, root):
         r'Proton(?:\s*-?\s*(?:Experimental|Hotfix|Next|Bleeding Edge|EasyAntiCheat Runtime|BattlEye Runtime|\d+(?:\.\d+)*(?:-\d+)?)(?:\s+\([^)]*\))?)?',
         r'(?:GE-Proton|Proton-GE)[\s\d.\-]+(?:\([^)]*\))?',
         r'ProtonPlus|ProtonUp-Qt|Protontricks|Winetricks|SteamTinkerLaunch',
-        r'Steam Linux Runtime(?:\s+.*)?',
+        r'Steam Linux Runtime(?:\s+.*|\d+(?:\.\d+)*(?:\s*\([^)]*\))?)?',
         r'Steam Runtime(?:\s+\d+(?:\.\d+)*(?:\s+\([^)]*\))?)?',
         r'Steamworks (?:Common Redistributables|Shared)',
         r'Steam (?:Common Redistributables|Redistributables)',
@@ -201,20 +212,24 @@ def validate_recipes(recipes):
     for slug, rule in recipes.items():
         require(re.fullmatch(r'[a-z0-9-]+', slug) and isinstance(rule, dict))
         appid = rule['appid']
-        require(appid is None or isinstance(appid, str) and re.fullmatch(r'[0-9]+', appid))
+        require(appid is None or isinstance(appid, str) and valid_id(appid))
         require(rule.get('approved_type', 'ready') in ('ready', 'other'))
         require(isinstance(rule['version'], str))
         require(isinstance(rule['builds'], list) and
-                all(isinstance(b, str) and re.fullmatch(r'[0-9]+', b) for b in rule['builds']))
+                all(isinstance(b, str) and re.fullmatch(r'[1-9][0-9]{0,19}', b) for b in rule['builds']))
         require(isinstance(rule.get('notes', []), list) and
                 all(isinstance(note, str) for note in rule.get('notes', [])))
         if 'supersedes' in rule:
             replaced = rule['supersedes']
             require(replaced != slug and replaced in recipes and recipes[replaced]['appid'] == appid)
+        # Each download is consumed by moving its hash-named ready file.
+        hashes = set()
         for asset in [rule] + rule.get('extras', []):
             validate_url(asset['url'], FILE_HOST)
             require(asset.get('scope', 'game') == 'game')
             require(re.fullmatch(r'[0-9a-f]{64}', asset['sha256']))
+            require(asset['sha256'] not in hashes)
+            hashes.add(asset['sha256'])
             require(type(asset['size']) is int and 0 < asset['size'] <= LIMIT)
             require(type(asset['unpacked_size']) is int and 0 < asset['unpacked_size'] <= 4 * LIMIT)
             path(asset['payload'])
@@ -233,7 +248,10 @@ def validate_recipes(recipes):
         launch = rule.get('launch', {})
         require(set(launch) <= {'env', 'args'} and re.fullmatch(r'[A-Za-z0-9 +_.=\-]*', launch.get('args', '')))
         for name, value in launch.get('env', {}).items():
-            require(name in ('SteamDeck', 'WINEDLLOVERRIDES') and re.fullmatch(r'[A-Za-z0-9_.,=;\-]+', value))
+            # Allow only the Steam launch overrides supported by this plugin.
+            require((name == 'SteamDeck' and value == '0') or
+                    (name == 'WINEDLLOVERRIDES' and isinstance(value, str) and
+                     re.fullmatch(r'[a-z0-9_.,-]+=[nb,]+(?:;[a-z0-9_.,-]+=[nb,]+)*', value, re.I | re.ASCII)))
     return recipes
 
 
@@ -296,12 +314,23 @@ class EclipseManager:
             with transfer.lock:
                 if not transfer.closed and self.progress.get("token") == transfer.token:
                     transfer.report()
-        return dict(self.progress)
+        progress = dict(self.progress)
+        marker = getattr(self, "install_marker", None)
+        # A reopened panel needs the chosen release even for a cached install.
+        if (marker and marker.get("appid") == progress.get("appid")
+                and progress.get("phase") in ("prepare", "download", "verify", "extract", "backup", "apply")):
+            progress["slug"] = marker.get("slug")
+        return progress
 
     def update(self, phase, message, percent=None, appid=None):
-        self.progress = dict(phase=phase, message=message,
-                             percent=max(0, min(100, percent if percent is not None else self.progress['percent'])),
-                             appid=appid if appid is not None else self.progress.get('appid'))
+        progress = dict(phase=phase, message=message,
+                        percent=max(0, min(100, percent if percent is not None else self.progress['percent'])),
+                        appid=appid if appid is not None else self.progress.get('appid'))
+        # A repeated error can have exactly the same message and percentage.
+        # Publish the event and its identifier together for polling clients.
+        if phase in ('error', 'cancelled'):
+            progress['failure_event'] = uuid.uuid4().hex
+        self.progress = progress
 
     def copy_progress(self, source, target, phase, message, start, end, completed, total):
         """Report byte progress, including during a single large executable copy."""
@@ -319,6 +348,13 @@ class EclipseManager:
         if refresh:
             if self.lock.acquire(blocking=False):
                 try:
+                    # A previous success must not cover a partial or interrupted refresh.
+                    self.refreshed = False
+                    if self.refresh_marker.is_file():
+                        try:
+                            save(self.refresh_marker, None)
+                        except OSError:
+                            errors.append('갱신 기록을 초기화하지 못했습니다.')
                     try:
                         recipes = fetch_json(RECIPES_URL, 'raw.githubusercontent.com',
                                              lambda raw: validate_recipes(json.loads(raw)))
@@ -374,9 +410,10 @@ class EclipseManager:
         return {'items': items, 'error': ' '.join(errors) or None, 'cached': not refresh or bool(errors),
                 'needs_refresh': not self.refreshed}
 
-    def _installed_games(self):
-        from steamdata import shortcuts, steam_root
-        steam = steam_root(self.home)
+    @staticmethod
+    def steam_games(home):
+        from steamdata import steam_root, text_vdf
+        steam = steam_root(home)
         libraries = {steam}
         vdf = steam / 'steamapps/libraryfolders.vdf'
         if vdf.exists():
@@ -395,11 +432,15 @@ class EclipseManager:
                 continue
             for manifest in manifests:
                 try:
-                    data = dict(re.findall(r'"([^"\n]+)"\s*"([^"\n]*)"', manifest.read_text(encoding='utf8')))
-                    if not all(data.get(k) for k in ('appid', 'installdir', 'name', 'buildid')):
+                    # Nested UserConfig/depots must never override AppState.
+                    manifest_data = text_vdf(manifest.read_text(encoding="utf-8-sig"), strict=True)
+                    data = manifest_data.get("appstate", manifest_data)
+                    if not isinstance(data, dict) or not all(
+                            isinstance(data.get(k), str) and data[k].strip()
+                            for k in ("appid", "installdir", "name", "buildid")):
                         continue
                     appid = data['appid']
-                    if not appid.isdigit() or manifest.stem != 'appmanifest_' + appid:
+                    if not valid_id(appid) or manifest.stem != 'appmanifest_' + appid:
                         continue
                     root = inside(lib / 'steamapps/common', data['installdir'])
                     if root.is_dir() and not is_steam_tool(data['name'], root):
@@ -407,11 +448,17 @@ class EclipseManager:
                                             path=str(root), source='steam')
                 except (OSError, ValueError, RuntimeError):
                     continue  # One broken manifest or unavailable external library.
+        return games
+
+    def _installed_games(self):
+        from steamdata import shortcuts
+        games = self.steam_games(self.home)
         try:
             for game in shortcuts(self.home):
                 appid = game['appid']
-                if appid.isdigit() and appid not in games and not is_steam_tool(game['name'], game['path']):
+                if valid_id(appid) and appid not in games and not is_steam_tool(game['name'], game['path']):
                     games[appid] = dict(game, shortcut_root=game['path'])
+                    games[appid].pop('shortcut_launch', None)
         except (OSError, ValueError, AttributeError, TypeError):
             pass
         return games.values()
@@ -441,11 +488,18 @@ class EclipseManager:
         recipe = self.recipes.get(mod['slug']) if mod else None
         if game.get('source') == 'shortcut':
             game['path'] = self._shortcut_path(game, recipe, state)
-        mismatch = bool(recipe and recipe.get('builds') and game['source'] != 'shortcut'
-                        and game['build'] not in recipe['builds'])
+        # A replacement archive must not inherit the previous version, size or launch settings.
+        if mod and not mod['supported']:
+            recipe = None
+        builds = list(recipe.get('builds', [])) if recipe else []
+        mismatch = bool(builds and game['source'] != 'shortcut' and game['build'] not in builds)
         blocked = mod.get('blocked_reason') if mod else None
         if game['appid'] == BLOCKED_APPID or state.get('slug') in BLOCKED_SLUGS:
             blocked = BLOCKED_SLUGS['need-for-speed-heat']
+        if not installed or state.get('phase') == 'applying':
+            other = self.settings.parent / 'Decky Proton FSR' / 'eclipse' / 'backups' / game['appid'] / 'journal.json'
+            if other.exists() or other.is_symlink():
+                blocked = 'Decky Proton FSR에 이 게임의 복구 기록이 있습니다. 통합본에서 먼저 원상 복구하세요.'
         if broken:
             blocked = '설치 기록을 읽을 수 없습니다. 백업을 보존했습니다.'
         can_install = bool(mod and mod['supported'] and recipe and not blocked)
@@ -458,15 +512,21 @@ class EclipseManager:
         elif not mod['supported']:
             reason = '새 배포본의 설치 규칙을 검증 중입니다. 나중에 배포 목록을 새로고침하세요.'
         elif mismatch:
-            reason = '설치된 빌드와 지원 빌드가 다릅니다. 지원 빌드: ' + ', '.join(recipe['builds'])
+            reason = '설치된 빌드와 지원 빌드가 다릅니다. 지원 빌드: ' + ', '.join(builds)
         else:
             reason = '자동 다운로드 및 설치를 지원합니다.'
         notes = list(recipe.get('notes', [])) if recipe else []
-        if recipe and recipe.get('builds'):
+        if builds:
             listed = re.findall(r'\bbuild\s*[-: ]+\s*(\d+)', mod.get('gameVersionEn') or '', re.I)
-            if listed and not set(listed).intersection(recipe['builds']):
+            if listed and not set(listed).intersection(builds):
                 notes.append('사이트 설명의 빌드와 다릅니다. 검증한 압축 파일의 지원 빌드를 표시합니다.')
+        # A slug can be reused for a newer archive. Legacy journals only
+        # recorded the Steam build, which cannot identify the mod version.
+        version = state.get('mod_version')
         game.update(installed=installed,
+                    installed_slug=state.get('slug') or None,
+                    installed_version=(version.strip() or None) if isinstance(version, str) else None,
+                    supported_builds=builds,
                     journal_revision=hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest() if installed else None,
                     restore_pending=state.get("phase") == "restore_launch_pending",
                     launch_spec=(recipe or {}).get("launch"),
@@ -505,7 +565,10 @@ class EclipseManager:
                 for item in items:
                     if (item not in matches and not item['supported'] and item.get('modFileUrl')
                             and not item.get('appid') and game_key(item['title']) == game_key(variants[0]['mod_title'])):
-                        variants[0]['notes'].append(f"새 배포본 {item.get('gameVersionEn') or ''} · 검증 대기")
+                        version = (item.get("gameVersionEn") or "").strip()
+                        variants[0]['notes'].append(
+                            f"새 배포본 {version} · 검증 대기" if version else "새 배포본 · 검증 대기"
+                        )
             result.append(dict(variants[0], variants=variants if len(variants) > 1 else []))
         return sorted(result, key=lambda g: (not g['mod_available'], g['name'].lower()))
 
@@ -524,18 +587,24 @@ class EclipseManager:
 
     def stopped(self, appid, root):
         # Refuse writes while Steam reports the app running or Wine is executing its files.
+        markers = {key + value for value in process_ids(appid)
+                   for key in (b"SteamAppId=", b"SteamGameId=")}
         proc = Path('/proc')
         if not proc.exists():
             return
+        directory = str(root).replace('\\', '/').rstrip('/')
         for pid in proc.iterdir():
             if not pid.name.isdigit():
                 continue
             try:
                 env = (pid / 'environ').read_bytes().split(b'\0')
-                if any(x in env for x in (f'SteamAppId={appid}'.encode(), f'SteamGameId={appid}'.encode())):
+                if not markers.isdisjoint(env):
                     raise ValueError('게임을 완전히 종료한 뒤 다시 시도하세요.')
-                cmd = (pid / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
-                if str(root) in cmd and '.exe' in cmd.lower():
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                pass  # The executable path can still be visible without environment access.
+            try:
+                cmd = (pid / 'cmdline').read_bytes().decode(errors='replace').replace('\\', '/')
+                if '.exe' in cmd.lower() and (directory + '/' in cmd or directory + '\0' in cmd):
                     raise ValueError('게임을 완전히 종료한 뒤 다시 시도하세요.')
             except (FileNotFoundError, PermissionError, ProcessLookupError):
                 pass
@@ -607,7 +676,7 @@ class EclipseManager:
             return str(bundled)
         return shutil.which('7zz') or shutil.which('7z')
 
-    def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
+    def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):
         if slug in BLOCKED_SLUGS or str(appid) == BLOCKED_APPID:
             return {'ok': False, 'error': BLOCKED_SLUGS['need-for-speed-heat']}
         if not self.lock.acquire(blocking=False):
@@ -620,7 +689,7 @@ class EclipseManager:
                 recipe = self.recipes.get(slug)
                 if recipe:
                     self.install_marker = dict(hash=recipe["sha256"], slug=slug, appid=str(appid))
-                return apply(self, slug, str(appid), launch_before, allow_build_mismatch, owner)
+                return apply(self, slug, str(appid), launch_before, allow_build_mismatch, owner, expected_build, expected_path)
             finally:
                 self.__dict__.pop("install_marker", None)
                 self.downloads.release()
@@ -644,20 +713,25 @@ class EclipseManager:
 
     def launch_task(self, appid=None):
         from operations import pending_launch
-        task = pending_launch(self, appid)
-        if task and task['phase'] == 'install_launch_pending' and (
-                task.get('slug') in BLOCKED_SLUGS or task['appid'] == BLOCKED_APPID):
-            return None  # A previous version left options for a suspended mod.
-        return task
+        return pending_launch(self, appid)
 
     def finish_launch(self, appid, task_id=None, phase=None):
         from operations import finish_launch
         with self.lock:
             return finish_launch(self, str(appid), task_id, phase)
 
-    def fail_launch(self, message):
-        self.update('error', message)
-        return {'ok': False, 'error': message}
+    def fail_launch(self, message, appid=None, task_id=None):
+        result = {'ok': False, 'error': message}
+        if not appid or not task_id or not self.lock.acquire(blocking=False):
+            return result
+        try:
+            if self.progress.get('phase') == 'launch' and self.progress.get('appid') == appid:
+                task = self.launch_task(appid)
+                if task and task['task_id'] == task_id:
+                    self.update('error', message)
+        finally:
+            self.lock.release()
+        return result
 
     def read_launch_options(self, appid, account_id=None):
         from steamdata import launch_options

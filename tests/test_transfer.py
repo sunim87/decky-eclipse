@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import transfer
+from eclipse import EclipseManager
 
 
 class Response(io.BytesIO):
@@ -19,6 +20,19 @@ class Response(io.BytesIO):
 
 
 class TransferTests(unittest.TestCase):
+    def test_install_release_is_visible_only_for_matching_install_steps(self):
+        self.manager.install_marker = dict(appid="42", slug="second")
+        for phase in ("prepare", "download", "verify", "extract", "backup", "apply"):
+            with self.subTest(phase=phase):
+                self.manager.progress = dict(appid="42", phase=phase)
+                self.assertEqual(EclipseManager.status(self.manager)["slug"], "second")
+                self.manager.progress["appid"] = "73"
+                self.assertNotIn("slug", EclipseManager.status(self.manager))
+        for phase in ("idle", "launch", "done", "error", "cancelled", "restore_check", "restore"):
+            with self.subTest(phase=phase):
+                self.manager.progress = dict(appid="42", phase=phase)
+                self.assertNotIn("slug", EclipseManager.status(self.manager))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -75,6 +89,23 @@ class TransferTests(unittest.TestCase):
             self.job(request).run()
         self.assertEqual(calls, ["bytes=0-249","bytes=17-249"])
         self.assertEqual(self.target.read_bytes(),self.data)
+
+    def test_resume_after_short_disk_write_uses_actual_offset(self):
+        job = self.job()
+        job.root.mkdir(parents=True)
+        part = job.part(0)
+        part.write_bytes(self.data[:17])
+        real_open = Path.open
+        def short_open(path, mode="r", *args, **kwargs):
+            stream = real_open(path, mode, *args, **kwargs)
+            if path == part and mode == "ab" and len(self.calls) == 1:
+                write = stream.write
+                stream.write = lambda data: write(data[:8])
+            return stream
+        with patch.object(transfer, "PART", 512), patch.object(Path, "open", short_open):
+            job.run()
+        self.assertEqual(self.calls, [(17, 249), (25, 249)])
+        self.assertEqual(self.target.read_bytes(), self.data)
 
     def test_small_resume_restarts_on_full_response_and_rejects_wrong_range(self):
         with patch.object(transfer, "PART", 512):
@@ -140,6 +171,40 @@ class TransferTests(unittest.TestCase):
                 future.result(timeout=4)
         self.assertFalse(job.root.exists())
         self.assertFalse(self.target.exists())
+
+    def test_cancel_during_range_probe_wins_over_late_server_error(self):
+        def request(headers):
+            self.assertTrue(job.control(job.token, "cancel"))
+            return Response(b"x", 1, 2, 250)
+        job = self.job(request)
+        with self.assertRaises(transfer.Cancelled):
+            job.run()
+        self.assertFalse(job.root.exists())
+        self.assertFalse(self.target.exists())
+
+    def test_pausing_before_full_response_preserves_partial_bytes(self):
+        paused = threading.Event()
+        def request(headers):
+            self.assertTrue(job.control(job.token, "pause"))
+            return Response(self.data)
+        job = self.job(request)
+        job.root.mkdir(parents=True)
+        job.part(0).write_bytes(self.data[:17])
+        check = job.check
+        def checkpoint():
+            if job.paused:
+                paused.set()
+            check()
+        job.check = checkpoint
+        with patch.object(transfer, "PART", 512), transfer.ThreadPoolExecutor(1) as pool:
+            future = pool.submit(job.run)
+            try:
+                self.assertTrue(paused.wait(2))
+                self.assertEqual(job.part(0).read_bytes(), self.data[:17])
+            finally:
+                job.control(job.token, "resume")
+            future.result(timeout=4)
+        self.assertEqual(self.target.read_bytes(), self.data)
 
     def test_range_ignored_uses_single_full_file(self):
         self.job(lambda _:Response(self.data)).run()
@@ -232,9 +297,45 @@ class TransferTests(unittest.TestCase):
             self.assertTrue(pool.control(states["1"]["token"],"resume"))
             self.wait_jobs(m)
             self.assertCountEqual(pool.status()["cached"],["1","3"])
+            phases = {job["appid"]: job["phase"] for job in pool.status()["jobs"]}
+            self.assertEqual(phases, {"1": "done", "2": "cancelled", "3": "done"})
             self.assertFalse(list(base.glob("job-*.json")))
             self.assertTrue(pool.reserve("1","1"))
             pool.release()
+
+    def test_fix5_shared_archive_check_and_progress_during_hash(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import eclipse
+        base = self.manager.runtime
+        m = eclipse.EclipseManager(base, base, base, base)
+        body = b"a" * 1048576
+        key = hashlib.sha256(body).hexdigest()
+        m.recipes = {"demo": dict(sha256=key, size=len(body))}
+        (base / (key + ".ready")).write_bytes(body)
+        pool = m.downloads
+        entered, release, duplicate = threading.Event(), threading.Event(), threading.Event()
+        def verify(path):
+            if entered.is_set():
+                duplicate.set()
+            entered.set()
+            self.assertTrue(release.wait(4))
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        with patch("downloads.digest", side_effect=verify) as hashed, ThreadPoolExecutor(2) as executor:
+            one = executor.submit(pool.status)
+            self.assertTrue(entered.wait(2))
+            two = executor.submit(pool._ready, m.recipes["demo"])
+            try:
+                duplicate.wait(.15)
+                with pool.lock:
+                    worker = SimpleNamespace(status=lambda: {"phase":"done"})
+                    pool.jobs["demo"] = dict(slug="demo", worker=worker, finished=True)
+            finally:
+                release.set()
+            report = one.result()
+            self.assertTrue(two.result())
+            self.assertEqual(hashed.call_count, 1)
+            self.assertEqual(report["jobs"], [dict(phase="done", slug="demo")])
+            self.assertEqual(report["cached"], ["demo"])
 
     def test_cache_requires_matching_hash_not_just_size(self):
         import eclipse
@@ -279,6 +380,40 @@ class TransferTests(unittest.TestCase):
         (base/(self.recipe["sha256"]+".ready")).unlink()
         with self.assertRaisesRegex(ValueError,"3개"):
             pool.permit_network()
+
+    def test_extraction_frees_network_slot_but_keeps_archive_and_space_reserved(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        m.game = lambda appid, slug: {"can_install": True, "mod_slug": slug}
+        m.recipes = {"install": self.recipe, "shared": self.recipe,
+                     "other": dict(size=10, sha256="a"*64)}
+        pool = m.downloads
+        self.assertTrue(pool.reserve("1", "install"))
+        self.assertTrue(pool.reserve_space(500))
+        self.assertTrue(pool.status()["network_reserved"])
+        pool.jobs = {i: dict(appid=i, finished=False, hashes={i}, budget=50) for i in ("2", "3")}
+        with patch("threading.Thread.start"), patch("downloads.shutil.disk_usage") as disk:
+            disk.return_value = SimpleNamespace(free=64*1024**2+620)
+            for phase in ("prepare", "download", "verify"):
+                m.update(phase, "receiving", 60, "1")
+                self.assertFalse(pool.start("other", "4")["ok"])
+            pool.finish_downloads()
+            m.update("extract", "unpacking", 68, "1")
+            m.update("verify", "checking extracted files", 76, "1")
+            self.assertFalse(pool.start("shared", "4")["ok"])
+            self.assertFalse(pool.start("other", "1")["ok"])
+            disk.return_value.free -= 1
+            self.assertFalse(pool.start("other", "4")["ok"])
+            disk.return_value.free += 1
+            self.assertTrue(pool.start("other", "4")["ok"])
+
+    def test_partial_single_file_resumes_if_ranges_become_available(self):
+        job = self.job()
+        job.root.mkdir(parents=True)
+        job.part(-1).write_bytes(self.data[:170])
+        job.run()
+        self.assertEqual(self.calls, [(0, 0), (170, 249)])
+        self.assertEqual(self.target.read_bytes(), self.data)
 
     def test_resume_uses_saved_variant_when_hash_is_shared(self):
         import eclipse
@@ -336,6 +471,36 @@ class TransferTests(unittest.TestCase):
         with patch("threading.Thread.start") as worker:
             self.assertFalse(m.downloads.start("demo", "1")["ok"])
             worker.assert_not_called()
+
+    def test_complete_parts_only_need_space_for_assembly_on_restart(self):
+        import eclipse
+        base = self.manager.runtime
+        m = eclipse.EclipseManager(base, base, base, base)
+        m.recipes = {"demo": dict(self.recipe, appid="1")}
+        m.game = lambda appid,slug: {"mod_slug": slug, "can_install": True}
+        job = self.job()
+        job.root.mkdir(parents=True)
+        for i, start in enumerate(range(0, len(self.data), 64)):
+            job.part(i).write_bytes(self.data[start:start+64])
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=64*1024**2+len(self.data))), \
+             patch.object(eclipse, "open_url", side_effect=AssertionError("offline")):
+            self.assertTrue(m.downloads.start("demo", "1")["ok"])
+            self.wait_jobs(m)
+            self.assertEqual(m.downloads.status()["cached"], ["demo"])
+
+    def test_space_reservation_requires_all_parts_and_keeps_hash_verification(self):
+        import eclipse
+        base = self.manager.runtime
+        m = eclipse.EclipseManager(base, base, base, base)
+        job = self.job(lambda _: self.fail("offline"))
+        job.root.mkdir(parents=True)
+        job.part(-1).write_bytes(self.data[:-1])
+        self.assertEqual(m.downloads.required_space([self.recipe]), 2*len(self.data))
+        job.part(-1).write_bytes(self.data[::-1])
+        self.assertEqual(m.downloads.required_space([self.recipe]), len(self.data))
+        with self.assertRaisesRegex(ValueError, "손상"):
+            job.run()
+        self.assertFalse(self.target.exists())
 
     def test_cached_archive_does_not_require_disk_space_again(self):
         import eclipse

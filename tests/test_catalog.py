@@ -22,6 +22,17 @@ class CatalogCoverageTests(unittest.TestCase):
         witcher = match_mod({'appid': '292030', 'name': 'The Witcher 3'}, items)
         self.assertTrue(witcher['supported'])
 
+    def test_borderlands_4_installs_only_the_graphics_pak(self):
+        root = Path(__file__).parents[1]
+        rule = json.loads((root / 'recipes.json').read_text(encoding='utf8'))['borderlands-4']
+        self.assertEqual(rule['appid'], '1285190')
+        self.assertEqual(rule['builds'], ['26007962'])
+        self.assertEqual(rule['payload'], 'Borderlands 4')
+        self.assertEqual(rule['anchor_dirs'], ['OakGame/Content/Paks'])
+        self.assertEqual(rule['files'], ['OakGame/Content/Paks/pakchunk0-Windows_24_P.pak'])
+        for key in ('launch', 'extras', 'remove'):
+            self.assertNotIn(key, rule)
+
     def test_all_releases_have_pinned_installation_recipes(self):
         root=Path(__file__).parents[1]
         catalog=json.loads((root/'catalog.json').read_text(encoding='utf8'))
@@ -63,3 +74,14 @@ class CatalogCoverageTests(unittest.TestCase):
         self.assertNotIn('need-for-speed-heat', recipes)
         self.assertIn('launch',recipes['death-stranding-2-on-the-beach'])
         self.assertIn('remove',recipes['hogwarts-legacy'])
+
+    def test_sweep_rejects_unusable_refresh_before_replacing_good_cache(self):
+        rules = json.loads((Path(__file__).parents[1]/'recipes.json').read_text(encoding='utf8'))
+        base = rules["borderlands-4"]
+        for patch in ({"appid":"0"}, {"appid":"0123"}, {"appid":"4294967296"},
+                      {"builds":["0"]}, {"builds":["001"]},
+                      {"launch":{"env":{"SteamDeck":"1"}}},
+                      {"launch":{"env":{"WINEDLLOVERRIDES":"dxgi"}}},
+                      {"extras":[base.copy()]}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate_recipes({"borderlands-4":dict(base,**patch)})
