@@ -4,9 +4,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const dom = new JSDOM('<!doctype html><html><body></body></html>', {url: 'http://localhost'});
+const dom = new JSDOM('<!doctype html><html lang="ko"><body></body></html>', {url: 'http://localhost'});
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+Object.defineProperty(globalThis, 'localStorage', {value: dom.window.localStorage, configurable: true});
 Object.defineProperty(globalThis, 'navigator', {value: dom.window.navigator, configurable: true});
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

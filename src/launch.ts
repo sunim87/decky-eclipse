@@ -64,7 +64,7 @@ function appId(value: unknown) {
   return typeof n === 'number' && Number.isInteger(n) && n >= -0x80000000 && n <= 0xffffffff ? n >>> 0 : undefined;
 }
 
-export function restoreBlocked(appid: string) {
+export function needsGameExit(appid: string) {
   try {
     if (!Router) return true;
     const running = Router.MainRunningApp;
@@ -209,8 +209,9 @@ async function writeAndVerify(pending: Task) {
   const id = appId(appid);
   if (!id) throw Error('Steam 게임 ID를 확인하세요.');
   const shortcut = !!pending.shortcut || id >= 0x80000000;
-  const blocked = () => phase === 'restore_launch_pending' && restoreBlocked(appid);
-  if (blocked()) throw Error('게임 종료 후 복구 가능');
+  const blocked = () => needsGameExit(appid);
+  const runningMessage = phase === 'restore_launch_pending' ? '게임 종료 후 복구 가능' : '게임을 완전히 종료한 뒤 다시 시도하세요.';
+  if (blocked()) throw Error(runningMessage);
   let confirming = false;
   try {
     const current = await currentLaunchOptions(appid, true, shortcut);
@@ -224,7 +225,7 @@ async function writeAndVerify(pending: Task) {
     // A delayed Steam read may span a restore that supersedes this install.
     if (!unchanged(pending, await launchTask(appid)) || owner !== account())
       throw Error('시작 옵션 작업이 변경되었습니다.');
-    if (blocked()) throw Error('게임 종료 후 복구 가능');
+    if (blocked()) throw Error(runningMessage);
     if (current !== options) {
       const reply = writer(shortcut)(id, options);
       // A lost response after dispatch is ambiguous. Verify without resending the setter.

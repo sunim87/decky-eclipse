@@ -85,6 +85,18 @@ class DiscoveryTests(unittest.TestCase):
         manifest.write_text(manifest.read_text()[:-1])
         self.assertNotIn("42", self.manager.steam_games(self.home))
 
+    def test_library_paths_ignore_comments_and_follow_steam_keys(self):
+        internal = self.apps
+        self.steam('1', 'Internal')
+        for appid, name in [('2', 'Card'), ('3', 'Legacy'), ('4', 'Removed')]:
+            self.apps = self.base / name / 'steamapps'
+            self.steam(appid, name)
+        (internal / 'libraryfolders.vdf').write_text(
+            f'"LibraryFolders" {{\n"1" {{ "Path" "{self.base.as_posix()}/Card" }}\n'
+            f'"2" "{self.base.as_posix()}/Legacy"\n'
+            f'// "3" {{ "path" "{self.base.as_posix()}/Removed" }}\n}}', encoding='utf8')
+        self.assertEqual(set(self.manager.steam_games(self.home)), {'1', '2', '3'})
+
     def test_shortcut_listing_omits_launch_options_and_unusable_ids(self):
         game = dict(name='Example', path=str(self.home), build='', source='shortcut',
                     shortcut_launch='CUSTOM=example %command%')
@@ -164,6 +176,16 @@ class DiscoveryTests(unittest.TestCase):
             eclipse.parse_catalog(push(text[:cut]))
         with self.assertRaises(ValueError):
             eclipse.parse_catalog(push(text) + '<script>self.__next_f.push(')
+
+    def test_catalog_requires_complete_items_array_regardless_of_field_order(self):
+        first = dict(id=1, slug='one', title='One', status='published', modFileUrl=None)
+        second = dict(title='Two', slug='two', id=2, status='published', modFileUrl=None)
+        stream = '12:["$", "main", null, ' + json.dumps({'items':[first, second]}) + ']'
+        def page(data):
+            return '<script>self.__next_f.push(' + json.dumps([1, data]) + ')</script>'
+        self.assertEqual([item['slug'] for item in eclipse.parse_catalog(page(stream))], ['one','two'])
+        with self.assertRaises(ValueError):
+            eclipse.parse_catalog(page(stream[:-3]))  # Both objects closed, array cut off.
 
     def test_partial_first_refresh_survives_restart_and_retries(self):
         rules = dict(self.manager.recipes)

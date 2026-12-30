@@ -25,7 +25,7 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = '0.2.12'
+REFRESH_VERSION = '0.2.13'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -148,9 +148,15 @@ def parse_catalog(page):
     items = {}
     # Next.js may split a single JSON object anywhere, even in a key or a URL.
     stream = ''.join(chunks)
-    for match in re.finditer(r'\{"id":', stream):
-        obj, _ = decoder.raw_decode(stream, match.start())
-        if obj.get('slug') and 'modFileUrl' in obj and obj.get('status') == 'published':
+    # Decode the whole list before publishing it. Field order can change and
+    # a response cut between two complete objects must not replace the cache.
+    arrays = list(re.finditer(r'"items"\s*:\s*(?=\[)', stream))
+    if arrays:
+        records = (obj for match in arrays for obj in decoder.raw_decode(stream, match.end())[0])
+    else:  # Older pages can stream individual records without an items wrapper.
+        records = (decoder.raw_decode(stream, match.start())[0] for match in re.finditer(r'\{\s*"id"\s*:', stream))
+    for obj in records:
+        if isinstance(obj, dict) and obj.get('slug') and 'modFileUrl' in obj and obj.get('status') == 'published':
             items[obj['slug']] = {k: obj.get(k) for k in (
                 'slug', 'title', 'type', 'gameVersionEn', 'modFileUrl',
                 'modFileName', 'modFileSize', 'updatedAt')}
@@ -416,14 +422,17 @@ class EclipseManager:
         steam = steam_root(home)
         libraries = {steam}
         vdf = steam / 'steamapps/libraryfolders.vdf'
-        if vdf.exists():
-            try:
-                for p in re.findall(r'"path"\s*"([^"\n]+)"', vdf.read_text(encoding='utf8')):
-                    path = Path(p.replace('\\\\', '\\'))
-                    if path.is_absolute():
-                        libraries.add(path)
-            except (OSError, ValueError):
-                pass  # An unreadable library index should not hide internal storage.
+        try:
+            index = text_vdf(vdf.read_text(encoding='utf-8-sig'), strict=True)
+            folders = index.get('libraryfolders', index)
+            if isinstance(folders, dict):
+                for key, entry in folders.items():
+                    # Older clients stored the path directly under the numeric key.
+                    path = entry.get('path') if isinstance(entry, dict) else entry
+                    if key.isdigit() and isinstance(path, str) and Path(path).is_absolute():
+                        libraries.add(Path(path))
+        except (OSError, ValueError):
+            pass  # An unreadable library index should not hide internal storage.
         games = {}
         for lib in sorted(libraries):
             try:

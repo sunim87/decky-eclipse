@@ -1,4 +1,5 @@
 const paths = {
+  globe: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z",
   mark: "M3 7.5 12 3l9 4.5-9 4.4-9-4.4ZM3 12l9 4.4 9-4.4M3 16.5 12 21l9-4.5",
   pad: "M7 6h10q3 0 4 4l1 6q0 5-4 2l-3-3H9l-3 3q-4 3-4-2l1-6q1-4 4-4ZM6 11h4m-2-2v4m7-2h.2M18 9h.2",
   box: "M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7 5l9 5",
@@ -67,6 +68,14 @@ export const css = `
 .eclipse-qam .result svg{flex:none}
 .eclipse-qam .toolbar .heading svg{color:var(--mint)}
 .eclipse-qam .b.eclipseRefresh{width:auto;min-height:35px;background:#1c4150!important;color:#93f4eb!important;padding-inline:10px!important}
+.eclipse-qam .b.eclipseLanguage{min-height:34px;background:var(--base)!important;font-size:12px!important}
+.eclipse-qam .eclipseLanguage span[translate]{color:var(--mint)}
+.eclipse-qam .eclipseLanguage:is(:hover,:focus,.gpfocus,.gpfocuswithin) span[translate]{color:inherit}
+.eclipse-qam:lang(ja),.eclipse-qam:lang(zh){word-break:normal}
+.eclipse-qam:lang(en) .tab:first-child{flex:.65}
+.eclipse-qam:lang(ja) .tab:first-child{flex:.85}
+.eclipse-qam:lang(en) .tab:nth-child(2){flex:1.2}
+.eclipse-qam:is(:lang(en),:lang(ja)) .tab:nth-child(3){flex:1.15}
 .eclipse-qam .search input{min-width:0;width:100%;font-size:13px!important}
 .eclipse-qam .search input::placeholder{color:#a6bbcb}
 .eclipse-qam .empty{display:grid;gap:10px;padding:16px;text-align:center;color:#c0d1e1;font-size:13px}

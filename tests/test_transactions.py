@@ -170,6 +170,56 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse(self.backup.exists())
         self.assertFalse(self.journal.exists())
 
+    def test_journal_appearing_during_download_prevents_install(self):
+        download = self.manager.download
+        other = {'slug': 'test', 'root': str(self.root), 'phase': 'installed'}
+        def changed(*args):
+            download(*args)
+            operations.save(self.journal, other)
+        with patch.object(self.manager, 'download', side_effect=changed):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(json.loads(self.journal.read_bytes()), other)
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.backup.exists())
+
+    def test_competing_journal_at_publication_prevents_install(self):
+        publish = operations.publish_new
+        def race(src, dst):
+            if dst == self.journal and before:
+                operations.save(dst, {'external': True})
+            publish(src, dst)
+            if dst == self.journal and not before:
+                operations.save(dst, {'external': True})
+        for before in (True, False):
+            with self.subTest(before=before), patch.object(operations, 'publish_new', side_effect=race):
+                self.assertFalse(self.manager.apply('test', '123')['ok'])
+                self.assertEqual(json.loads(self.journal.read_bytes()), {'external': True})
+                self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+                self.assertEqual(self.backup.read_bytes(), b'ORIGINAL')
+                self.journal.unlink()
+                self.backup.unlink()
+
+    def test_replaced_journal_survives_staged_install_and_restore(self):
+        copy = self.manager.copy_progress
+        def replace(src, dst, phase, *args):
+            result = copy(src, dst, phase, *args)
+            if phase == stage and src.name == 'game.exe':
+                operations.save(self.journal, {'external': True})
+            return result
+        for stage in ('apply', 'restore'):
+            with self.subTest(stage=stage), patch.object(self.manager, 'copy_progress', side_effect=replace):
+                if stage == 'restore':
+                    self.assertTrue(self.manager.apply('test', '123')['ok'])
+                    result = self.manager.restore('123')
+                else:
+                    result = self.manager.apply('test', '123')
+                self.assertFalse(result['ok'])
+                self.assertEqual(json.loads(self.journal.read_bytes()), {'external': True})
+                self.assertEqual(self.exe.read_bytes(), b'MODDED' if stage == 'restore' else b'ORIGINAL')
+                self.assertEqual(self.backup.read_bytes(), b'ORIGINAL')
+                self.journal.unlink()
+                self.backup.unlink()
+
     def test_install_preserves_preexisting_backup_without_a_journal(self):
         self.backup.parent.mkdir(parents=True)
         self.backup.write_bytes(b'PREVIOUS BACKUP')

@@ -147,6 +147,19 @@ def file_identity(path):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_mode)
 
 
+def check_journal(path, expected):
+    if not expected or file_identity(path) != expected:
+        raise ValueError("백업 내용이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+
+
+def publish_new(tmp, target):
+    # Publish an initial journal or backup without replacing a concurrent writer's file.
+    if os.name == 'nt':
+        tmp.rename(target)
+    else:
+        os.link(tmp, target)
+
+
 def selected_game(manager, appid, slug):
     game = manager.game(appid)
     if game and game.get('mod_slug') != slug:
@@ -327,6 +340,8 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             extracted.append(validate_files(dest,asset))
         manager.update('verify','설치 파일 검사 중',76)
         check_install(manager, game, slug, roots, recipe)
+        if file_identity(journal):
+            raise ValueError('기존 백업이 있습니다. 먼저 원상 복구하세요.')
         entries=[]; created_dirs=set()
         for plan in plans.values():
             if plan['source'] is not None:
@@ -384,11 +399,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                         identity = file_identity(tmp)
                         if not identity or digest(tmp)!=entry['original']:
                             raise ValueError('원본 백업 검증 실패: '+entry['path'])
-                        # Publish without replacing a backup created during the copy.
-                        if os.name == 'nt':
-                            tmp.rename(b)
-                        else:
-                            os.link(tmp, b)
+                        publish_new(tmp, b)
                 except FileExistsError:
                     raise ValueError('기존 파일이나 링크를 보호하기 위해 변경하지 않습니다.')
                 published = file_identity(b)
@@ -406,7 +417,19 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 raise ValueError('원본 백업 검증 실패: '+backup['path'])
         for backup in backups_started:
             verify_backup(backup)
-        save(journal,state);wrote_journal=True
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        with staging_file(journal, state) as tmp:
+            tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf8')
+            staged_id = file_identity(tmp)
+            try:
+                publish_new(tmp, journal)
+            except FileExistsError:
+                raise ValueError('기존 백업이 있습니다. 먼저 원상 복구하세요.')
+        journal_id = file_identity(journal)
+        # Creating and unlinking a hard link changes ctime on SteamOS.
+        if not staged_id or not journal_id or journal_id[:4] != staged_id[:4]:
+            raise ValueError("백업 내용이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+        wrote_journal=True
         # Always recheck the first commit, then throttle full Steam scans.
         checked = float('-inf')
         manager.update('apply','게임 폴더에 복사 중',90);copied=0
@@ -419,6 +442,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                     checked = time.monotonic()
                 manager.update('apply','원본 파일 제외 중 · '+target.name)
                 verify_backup(entry)
+                check_journal(journal, journal_id)
                 verify_target(roots, entry, plan['identity']).unlink()
                 committed += 1
                 continue
@@ -431,9 +455,11 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                     check_install(manager, game, slug, roots, recipe)
                     checked = time.monotonic()
                 verify_backup(entry)
+                check_journal(journal, journal_id)
                 verify_target(roots, entry, plan['identity'])
                 os.chmod(tmp,entry['mode']);os.replace(tmp,target)
                 committed += 1
+        check_journal(journal, journal_id)
         if state.get('launch_spec'):
             wait_for_launch(journal, state, 'install_launch_pending')
             manager.update('launch','Steam 시작 옵션 적용 중',99)
@@ -445,6 +471,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         rollback=''
         if wrote_journal and journal and journal.exists():
             try:
+                check_journal(journal, journal_id)
                 # The remaining targets may belong to another installer. Keep
                 # this boundary if the automatic recovery itself is interrupted.
                 state.update(phase='restoring', rollback_count=committed)
@@ -497,6 +524,7 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
     journal=manager.journal(appid)
     if not journal.exists():
         raise ValueError('복구할 백업이 없습니다.')
+    journal_id = file_identity(journal)
     state=json.loads(journal.read_text(encoding='utf8'))
     if not rollback:
         if state.get("launch_owner") is not None and state["launch_owner"] != owner:
@@ -554,7 +582,9 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
     confirm_restore()
     manager.update('restore','원본 복구 중',15)
     state.setdefault('transaction_id', uuid.uuid4().hex)
+    check_journal(journal, journal_id)
     state['phase']='restoring';save(journal,state)
+    journal_id = file_identity(journal)
     for tmp in temps:
         tmp.unlink(missing_ok=True)
     total=sum(backup_path(journal,e,state).stat().st_size for e,_ in plan
@@ -579,9 +609,11 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
                     confirm_restore()
                     checked = time.monotonic()
                     first_replace = False
+                check_journal(journal, journal_id)
                 verify_target(roots, entry, identity)
                 os.replace(tmp,target)
         else:
+            check_journal(journal, journal_id)
             target.unlink(missing_ok=True)
     for directory in state.get('created_dirs',[]):
         scope=directory.get('scope','game') if isinstance(directory,dict) else 'game'
@@ -590,6 +622,7 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
         if folder.is_dir() and not any(folder.iterdir()):
             folder.rmdir()
     if not rollback and (state.get('launch_spec') or state.get('launch_before')!=state.get('launch_after')):
+        check_journal(journal, journal_id)
         wait_for_launch(journal, state, 'restore_launch_pending')
         manager.update('launch','Steam 시작 옵션 원상 복구 중',99)
         return {'ok':True,'launch_pending':True}
@@ -600,6 +633,7 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
             target = target_path(roots[entry['scope']], entry['path'], entry['scope'])
             if target.is_symlink() or not target.is_file() or digest(target) != entry['original']:
                 raise ValueError('작업 중 원본이 변경되어 백업을 보존했습니다: ' + entry['path'])
+    check_journal(journal, journal_id)
     complete_restore(journal, state)
     manager.update('done','원상 복구 완료',100)
     return {'ok':True}

@@ -102,7 +102,6 @@ class Transfer:
         return path
 
     def fetch(self, index, start, end, ranged):
-        path = self.part(index)
         for attempt in range(4):
             self.check()
             offset = self.sizes[index] if ranged else 0
@@ -127,7 +126,10 @@ class Transfer:
                     if length > self.limit or (length and end and length != end-start-offset):
                         raise ValueError("배포 파일 크기가 변경되었습니다.")
                     read = getattr(response, "read1", response.read)
-                    with path.open("ab" if offset else "wb", buffering=0) as out:
+                    with self.part(index).open("ab" if offset else "wb", buffering=0) as out:
+                        # The saved prefix may have changed while waiting for headers.
+                        if offset and out.tell() != offset:
+                            raise ValueError("다운로드 임시 파일을 확인하세요.")
                         # A 200 fallback truncates the part even if the first read fails.
                         with self.lock:
                             self.sizes[index] = offset
@@ -238,17 +240,25 @@ class Transfer:
             self.manager.update("verify", "다운로드 파일 검사 중", self.end)
             # Publish only a verified archive. Interrupted assembly leaves all parts intact.
             with staging.open("xb") as dest:
-                for i, _, _ in ranges:
+                for i, start, end in ranges:
                     with self.part(i).open("rb") as src:
                         shutil.copyfileobj(src, dest, MIB)
+                        if end and src.tell() != end-start:
+                            raise ValueError("다운로드 임시 파일을 확인하세요.")
             if self.digest(staging) != self.hash:
                 clean = True
                 raise ValueError("배포 파일이 변경되었거나 손상되었습니다. 다시 다운로드하세요.")
             staging.replace(self.target)
             clean = True
-        finally:
+        except Exception:
             with self.lock:
                 self.closed = True
+                # A request can fail before returning headers. Honor a cancel
+                # already accepted while the caller was waiting on that request.
+                if self.cancel:
+                    self.check()
+            raise
+        finally:
             staging.unlink(missing_ok=True)
             if clean or self.cancel:
                 shutil.rmtree(self.root, ignore_errors=True)

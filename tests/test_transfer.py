@@ -139,6 +139,29 @@ class TransferTests(unittest.TestCase):
         self.assertCountEqual(self.calls,[(0,0),(81,127),(128,191),(192,249)])
         self.assertFalse(old.root.exists())
 
+    def test_changed_part_does_not_discard_other_completed_ranges(self):
+        for changed in (1, 2):
+            with self.subTest(changed=changed):
+                def request(headers):
+                    if headers["Range"] == "bytes=81-127":
+                        # A partial file or a previously complete neighbour shrank.
+                        start = changed * 64
+                        job.part(changed).write_bytes(self.data[start:start+8])
+                    return self.request(headers)
+                job = self.job(request)
+                job.root.mkdir(parents=True, exist_ok=True)
+                for i, start in enumerate(range(0, len(self.data), 64)):
+                    job.part(i).write_bytes(self.data[start:start+(17 if i == 1 else 64)])
+                with self.assertRaisesRegex(ValueError, "임시 파일"):
+                    job.run()
+                self.assertFalse(self.target.exists())
+                self.assertEqual(job.part(0).read_bytes(), self.data[:64])
+                self.calls.clear()
+                self.job().run()
+                self.assertNotIn((0, 63), self.calls)
+                self.assertEqual(self.target.read_bytes(), self.data)
+                self.target.unlink()
+
     def test_pause_resume_and_real_parallel_workers(self):
         ready = threading.Barrier(5,timeout=4)
         release = threading.Event()
@@ -181,6 +204,18 @@ class TransferTests(unittest.TestCase):
             job.run()
         self.assertFalse(job.root.exists())
         self.assertFalse(self.target.exists())
+
+    def test_accepted_cancel_wins_over_request_exception(self):
+        def request(headers):
+            self.assertTrue(job.control(job.token, "cancel"))
+            raise ValueError("redirect rejected")
+        for part in (64, 512):  # Range probe, then a single-part request.
+            with self.subTest(part=part), patch.object(transfer, "PART", part):
+                job = self.job(request)
+                with self.assertRaises(transfer.Cancelled):
+                    job.run()
+                self.assertFalse(job.root.exists())
+                self.assertFalse(self.target.exists())
 
     def test_pausing_before_full_response_preserves_partial_bytes(self):
         paused = threading.Event()

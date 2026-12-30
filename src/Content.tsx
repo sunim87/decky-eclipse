@@ -3,8 +3,11 @@ import { Icon, css } from './EclipseTheme';
 import { callable } from '@decky/api';
 import { DialogButton, Focusable, ConfirmModal, showModal, TextField } from '@decky/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { account, currentLaunchOptions, launchTask, restoreBlocked, syncLaunch } from './launch';
+import { account, currentLaunchOptions, launchTask, needsGameExit, syncLaunch } from './launch';
 import { useGameActionFocus } from './useGameActionFocus';
+import { filterText, messageText, t } from './locale';
+import { language, languages, type Preference, selectedLanguage, selectLanguage,
+  subscribeLanguage, syncLanguage, systemLanguage } from './locale/language';
 
 type Game = {
   appid: string; name: string; build: string; path: string; installed: boolean;
@@ -30,13 +33,13 @@ const restoreFiles = callable<[appid:string,owner:number,revision:string|null],R
 const restore = (id:string,revision?:string)=>restoreFiles(id,account(),revision??null);
 const active = (p: Progress) => !['idle', 'done', 'cancelled', 'error', 'launch'].includes(p.phase);
 const fileBusy = (p: Progress) => active(p) || !!p.file_busy;
-function useRestoreBlocked(appid?: string) {
+function useNeedsGameExit(appid?: string) {
   const [, redraw] = useState(0);
-  const blocked = !!appid && restoreBlocked(appid);
+  const blocked = !!appid && needsGameExit(appid);
   useEffect(() => {
     if (!appid) return;
     const timer = setInterval(() => {
-      if (restoreBlocked(appid) !== blocked) redraw(n => n + 1);
+      if (needsGameExit(appid) !== blocked) redraw(n => n + 1);
     }, 1000);
     return () => clearInterval(timer);
   }, [appid, blocked]);
@@ -60,10 +63,10 @@ const filters = [
   { label: '지원', match: (g: Game) => listed(g) && !g.build_mismatch },
   { label: '빌드 다름', match: (g: Game) => listed(g) && g.build_mismatch },
   { label: '적용됨', match: (g: Game) => g.installed },
-];
+] as const;
 function Info({ label, value }: { label: string; value: ReactNode }) {
   return <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 4}}>
-    <span style={{color: '#afc4d6', flexShrink: 0}}>{label}</span>
+    <span style={{color: '#afc4d6', maxWidth: '55%'}}>{label}</span>
     <strong style={{textAlign: 'right', minWidth: 0}}>{value}</strong>
   </div>;
 }
@@ -101,13 +104,47 @@ function useConfirmation(subject: Game | string | null) {
   };
 }
 
+function LanguagePicker() {
+  const [failed, setFailed] = useState(false);
+  const ask = useConfirmation("language");
+  const current = selectedLanguage();
+  const options = { auto: t("Steam 자동") + " · " + languages[systemLanguage()], ...languages };
+  function open() {
+    let choice = current;
+    ask((ok, close) => <ConfirmModal bAlertDialog strTitle={t("언어")} strOKButtonText={t("닫기")}
+      onOK={close} onCancel={close}>
+      <div className="eclipse-qam">
+        <style>{css}</style>
+        <Focusable className="stack" flow-children="vertical">
+          {(Object.keys(options) as Preference[]).map(key =>
+            <DialogButton key={key} className={key === current ? "b active" : "b"}
+              aria-pressed={key === current} onClick={() => { choice = key; ok(); }}>
+              <span className="grow" translate="no" lang={key === "auto" ? language() : key}>{options[key]}</span>
+              {key === current && <Icon name="check" />}
+            </DialogButton>)}
+        </Focusable>
+      </div>
+    </ConfirmModal>, () => {
+      setFailed(!selectLanguage(choice));
+      if (choice === "auto") void syncLanguage();
+    });
+  }
+  return <>
+    <DialogButton className="b eclipseLanguage" aria-haspopup="dialog" onClick={open}>
+      <Icon name="globe" size={16}/><span className="grow">{t("언어")}</span>
+      <span translate="no">{options[current]}</span><Icon name="right" size={14}/>
+    </DialogButton>
+    {failed && <div className="warn" role="alert">{t("선택한 언어를 이번에만 사용합니다. 저장 공간을 확인하세요.")}</div>}
+  </>;
+}
+
 function SupportBadge({ supported, buildMismatch, pending, blocked }: { supported: boolean; buildMismatch: boolean; pending?: boolean; blocked?: string | null }) {
   const mismatch = supported && buildMismatch;
   const tone = blocked ? RED : pending || mismatch ? ORANGE : supported ? GREEN : RED;
   const label = blocked ? '설치 보류' : pending ? '검증 대기' : mismatch ? '빌드 다름' : supported ? '지원' : '지원안함';
   return <span className="badge" style={{color: tone, fontSize: 12, whiteSpace: 'normal', fontWeight: 600}}>
     <Icon name={blocked || !supported ? "stop" : pending ? "clock" : mismatch ? "warn" : "check"} size={14} />
-    {label}
+    {t(label)}
   </span>;
 }
 
@@ -159,17 +196,18 @@ function WorkProgress({ progress, compactTitle, game, stale, downloadOnly = fals
   if (["done", "cancelled", "error"].includes(progress.phase))
     return <div className="result" role="status" style={{color:transferTone(progress)}}>
       <Icon name={progress.phase === "done" ? "check" : progress.phase === "error" ? "warn" : "stop"}/>
-      {progress.message}
+      {messageText(progress.message)}
     </div>;
   const rate=progress.speed ?? 0, seconds=progress.eta;
   const speed=rate>=1048576 ? (rate/1048576).toFixed(2)+" MiB/s" : (rate/1024).toFixed(1)+" KiB/s";
-  const eta=seconds==null ? "계산 중" : seconds>=3600 ? Math.floor(seconds/3600)+"시간 "+Math.floor(seconds%3600/60)+"분" :
-    seconds>=60 ? Math.floor(seconds/60)+"분 "+seconds%60+"초" : seconds+"초";
-  const transferStatus = progress.cancelling ? "취소 처리 중" : progress.paused ? "일시정지됨" :
-    rate ? speed+" · 남은 시간 "+eta : "속도 측정 중";
+  const eta = seconds == null ? t("계산 중") : seconds >= 3600
+    ? t("{0}시간 {1}분", Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60))
+    : seconds >= 60 ? t("{0}분 {1}초", Math.floor(seconds / 60), seconds % 60) : t("{0}초", seconds);
+  const transferStatus = progress.cancelling ? t("취소 처리 중") : progress.paused ? t("일시정지됨") :
+    rate ? speed + " · " + t("남은 시간 {0}", eta) : t("속도 측정 중");
   const caption = progress.message ?? "";
-  const message = progress.paused && !progress.cancelling
-    ? caption.replace(/^일시정지(?= · |$)/, "일시정지됨") : caption;
+  const message = messageText(progress.paused && !progress.cancelling
+    ? caption.replace(/^일시정지(?= · |$)/, "일시정지됨") : caption);
   const percent = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, Math.floor(progress.percent))) : 0;
   const tone = transferTone(progress);
   const value = <strong className="transferPercent" style={{color:tone}}>{percent}%</strong>;
@@ -181,14 +219,14 @@ function WorkProgress({ progress, compactTitle, game, stale, downloadOnly = fals
     return <div className="transferBrief">
       <div className="h">
         <span className="grow transferTitle" translate="no">{compactTitle}</span>
-        {state && <span className="detail" style={{color:tone}}>{state}</span>}
+        {state && <span className="detail" style={{color:tone}}>{t(state)}</span>}
         {value}
       </div>
       <div className="transferTrack" role="progressbar" aria-label={compactTitle} translate="no"
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div style={{width: `${percent}%`, background:tone}} />
       </div>
-      {problem && <div className="warn">{problem}</div>}
+      {problem && <div className="warn">{messageText(problem)}</div>}
     </div>;
   }
   const version = game?.variants?.find(v=>v.mod_slug===progress.slug)
@@ -196,11 +234,11 @@ function WorkProgress({ progress, compactTitle, game, stale, downloadOnly = fals
   const release = [version?.mod_title || progress.slug || version?.mod_slug, version?.mod_version].filter(Boolean).join(" · ");
   return <div className="card" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-      <strong style={{alignSelf: 'center'}}>{downloadOnly ? '다운로드만' :
-        progress.phase === 'download' ? '다운로드 후 자동 설치' : '전체 진행률'}</strong>
+      <strong style={{alignSelf: 'center'}}>{t(downloadOnly ? '다운로드만' :
+        progress.phase === 'download' ? '다운로드 후 자동 설치' : '전체 진행률')}</strong>
       {value}
     </div>
-    <div role="progressbar" aria-label="전체 작업 진행률" aria-valuemin={0} aria-valuemax={100}
+    <div role="progressbar" aria-label={t("전체 작업 진행률")} aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={percent} style={{ height: 10, margin: '8px 0 10px', background: '#303b49', borderRadius: 5, overflow: 'hidden' }}>
       <div style={{ height: '100%', width: `${percent}%`, background:tone,
         transition: 'width .25s ease' }} />
@@ -210,28 +248,28 @@ function WorkProgress({ progress, compactTitle, game, stale, downloadOnly = fals
     </div>
     {progress.phase==="download" && progress.token && <div className="stack transferDetails" style={{marginTop:6}}
       data-transfer-appid={progress.appid} data-transfer-token={progress.token}>
-      {stale ? null : sending ? <div role="status">처리 중…</div> : !message.startsWith(transferStatus) && <div>{transferStatus}</div>}
+      {stale ? null : sending ? <div role="status">{t("처리 중…")}</div> : !message.startsWith(transferStatus) && <div>{transferStatus}</div>}
       {(!!progress.workers || !!progress.retries) && <div className="detail">
-        {[progress.workers && "최대 " + progress.workers + "개 연결", progress.retries && "재시도 " + progress.retries + "회"].filter(Boolean).join(" · ")}
+        {[progress.workers && t("최대 {0}개 연결", progress.workers), progress.retries && t("재시도 {0}회", progress.retries)].filter(Boolean).join(" · ")}
       </div>}
       <Focusable flow-children="horizontal" className="h">
         <DialogButton className="b grow transferControl" disabled={stale || progress.cancelling} aria-disabled={stale || sending || progress.cancelling} onClick={()=>void control(progress.paused?"resume":"pause")}>
-          {progress.paused ? "이어받기" : "일시정지"}
+          {t(progress.paused ? "이어받기" : "일시정지")}
         </DialogButton>
         <DialogButton className="b grow transferCancel" disabled={stale || progress.cancelling} aria-disabled={stale || sending || progress.cancelling} onClick={()=>!pendingControl.current && confirmCancel((ok,cancel)=><ConfirmModal
-          strTitle="다운로드 취소" bDestructiveWarning
-          strOKButtonText="다운로드 취소" strCancelButtonText={<span ref={focusCancel}>돌아가기</span>} onOK={ok} onCancel={cancel}>
+          strTitle={t("다운로드 취소")} bDestructiveWarning
+          strOKButtonText={t("다운로드 취소")} strCancelButtonText={<span ref={focusCancel}>{t("돌아가기")}</span>} onOK={ok} onCancel={cancel}>
           <div style={{paddingInline:12,overflowWrap:"anywhere",lineHeight:1.5}}>
             <div style={{padding:10,borderRadius:8,background:"#101d29"}}>
               <strong translate="no">{game?.name || progress.appid || progress.slug}</strong>
               {release && <div translate="no" style={{fontSize:13,color:"#b7cbd9"}}>{release}</div>}
-              {progress.received !== undefined && progress.received > 0 && <div style={{color:ORANGE,fontSize:14}}>현재 받은 용량 · {sizeLabel(progress.received)}</div>}
+              {progress.received !== undefined && progress.received > 0 && <div style={{color:ORANGE,fontSize:14}}>{t("현재 받은 용량")} · {sizeLabel(progress.received)}</div>}
             </div>
-            <p style={{fontSize:14,wordBreak:"keep-all"}}>현재 파일의 다운로드 조각을 삭제합니다. 진행 상황을 유지하려면 일시정지를 선택하세요.</p>
+            <p style={{fontSize:14,wordBreak:"keep-all"}}>{t("현재 파일의 다운로드 조각을 삭제합니다. 진행 상황을 유지하려면 일시정지를 선택하세요.")}</p>
           </div>
-        </ConfirmModal>,()=>void control("cancel"))}>취소</DialogButton>
+        </ConfirmModal>,()=>void control("cancel"))}>{t("취소")}</DialogButton>
       </Focusable>
-      {problem && <div className="warn">{problem}</div>}
+      {problem && <div className="warn">{messageText(problem)}</div>}
     </div>}
   </div>;
 }
@@ -251,6 +289,12 @@ function scrollContainer(node:HTMLElement) {
 }
 
 export function Content() {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const unsubscribe = subscribeLanguage(() => redraw(n => n + 1));
+    void syncLanguage();
+    return unsubscribe;
+  }, []);
   const currentOwner=account();
   const [owner,setOwner] = useState(currentOwner);
   const [local, setLocal] = useState<Game[]>([]);
@@ -329,7 +373,7 @@ export function Content() {
   const variant = slug && !game?.installed ?
     game?.variants?.find(v => v.appid===game.appid && v.mod_slug===slug) : undefined;
   const selected = variant ?? game;
-  const waitForExit = useRestoreBlocked(selected?.installed ? selected.appid : undefined);
+  const waitForExit = useNeedsGameExit(selected?.appid);
   const [filter, setFilter] = useState(0);
   useLayoutEffect(()=>{
     // The Steam account can change while the initial game list is pending.
@@ -423,7 +467,7 @@ export function Content() {
       let error: string | undefined;
       for (const item of pending) {
         if (!live) break;
-        if (item.restore_pending && restoreBlocked(item.appid)) continue;
+        if (needsGameExit(item.appid)) continue;
         try { await syncLaunch(item.appid, !!item.blocked_reason); }
         catch (e) { error = String(e); }
       }
@@ -442,13 +486,13 @@ export function Content() {
         if (!live) return;
         setMessage('');
         if (!p) { setStale(true); return; }
-        // An open file transaction defers launch recovery and the catalog check.
-        initialized = !fileBusy(p);
         showStatus(p);
         const missing = await launchTask(null);
         if (!live) return;
         setUnavailable(missing && !g.some(item => item.appid === missing.appid) ? missing.appid : null);
         if (fileBusy(p)) return;
+        // Retry a failed lookup, but never replay a Steam write on a catalog error.
+        initialized = true;
         const error = await resume(g, p);
         if (!live) return;
         if (error) setMessage(error);
@@ -626,7 +670,7 @@ export function Content() {
             fresh.mod_slug!==game.mod_slug || fresh.mod_version!==game.mod_version ||
             fresh.launch_pending!==game.launch_pending || fresh.restore_pending!==game.restore_pending)
           throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
-        if (restoreBlocked(game.appid) || caller!==account())
+        if (needsGameExit(game.appid) || caller!==account())
           throw Error("Steam 계정과 게임 종료 상태를 다시 확인하세요.");
       }
       let finish!: (p:Progress)=>void;
@@ -653,7 +697,7 @@ export function Content() {
       } else if ("ok" in result && !result.ok) {
         setMessage(result.error || '작업에 실패했습니다.');
       } else {
-        if (restoring && restoreBlocked(game.appid)) throw Error("게임 종료 후 복구 가능");
+        if (restoring && needsGameExit(game.appid)) throw Error("게임 종료 후 복구 가능");
         await syncLaunch(game.appid, restoring || !!game.blocked_reason);
         setMessage('작업이 완료되었습니다.');
       }
@@ -688,11 +732,11 @@ export function Content() {
   function transferBadge(id: string) {
     const job = progress?.appid===id && active(progress) ? progress : transfers.find(t=>t.appid===id);
     if (!job) return jobs.some(j=>j.appid===id && j.phase==="error") && starting!==id && changing!==id
-      ? <span className="tag stateTag" style={{color:RED}}>다운로드 실패</span> : null;
+      ? <span className="tag stateTag" style={{color:RED}}>{t("다운로드 실패")}</span> : null;
     const label=job.cancelling ? "취소 중" : job.paused ? "일시정지됨" :
       job.phase==="download" ? "다운로드 중" : job.phase==="verify" ? "검증 중" :
       job.phase.startsWith("restore") ? "복구 중" : job.phase==="prepare" ? "준비 중" : "설치 중";
-    return <span className="tag stateTag" style={{color:transferTone(job)}}><Icon name={job.paused || job.cancelling ? "clock" : "get"} size={13}/>{label}</span>;
+    return <span className="tag stateTag" style={{color:transferTone(job)}}><Icon name={job.paused || job.cancelling ? "clock" : "get"} size={13}/>{t(label)}</span>;
   }
   function cachedBadge(game: Game, variant = false) {
     if (game.installed) return null;
@@ -702,7 +746,7 @@ export function Content() {
     return <span className="tag stateTag" style={{color:GREEN}}>
       <Icon name="check" size={13}/><span>
         {variants.length>1 && <span translate="no">{cached.map(v=>v.mod_version || v.mod_title || v.mod_slug).join(", ")} · </span>}
-        다운로드 완료
+        {t("다운로드 완료")}
       </span>
     </span>;
   }
@@ -743,15 +787,15 @@ export function Content() {
   const progressTitle = progressGame?.name;
   const visibleDownloads = folded ? [] : transfers.filter(j=>j.phase==="download" && j.token && !j.cancelling &&
     (!selected || j.appid===selected.appid));
-  const confirmInstall=useConfirmation(!busy && !gameBusy && !starting && (cached || !full) ? selected ?? null : null);
+  const confirmInstall=useConfirmation(!busy && !gameBusy && !waitForExit && !starting && (cached || !full) ? selected ?? null : null);
   const confirmRestore=useConfirmation(!busy && !gameBusy && !waitForExit && selected?.installed && owner===currentOwner ? selected : null);
   const requestRestore = (g: Game) => confirmRestore((ok,cancel)=>
-    <ConfirmModal strTitle="이클립스 복구" bDestructiveWarning
-      strOKButtonText="복구 실행" strCancelButtonText={<span ref={focusCancel}>취소</span>} onOK={ok} onCancel={cancel}>
+    <ConfirmModal strTitle={t("이클립스 복구")} bDestructiveWarning
+      strOKButtonText={t("복구 실행")} strCancelButtonText={<span ref={focusCancel}>{t("취소")}</span>} onOK={ok} onCancel={cancel}>
       <div style={{overflowWrap:"anywhere", lineHeight:1.5}}>
         <strong translate="no">{g.name}</strong>
         {g.installed_slug && <div translate="no">{[g.installed_slug,g.installed_version].filter(Boolean).join(" · ")}</div>}
-        <div>{g.restore_pending ? "시작 옵션 복구 재시도" : "모드 파일 및 관련 시작 옵션을 백업에서 복구합니다."}</div>
+        <div>{t(g.restore_pending ? "시작 옵션 복구 재시도" : "모드 파일 및 관련 시작 옵션을 백업에서 복구합니다.")}</div>
       </div>
     </ConfirmModal>,()=>void run(g, g.restore_pending ? undefined : sent => {
       sent();
@@ -764,31 +808,32 @@ export function Content() {
       const owner=account();
       const before = game.launch_required ? await currentLaunchOptions(game.appid,true,game.source==='shortcut') : null;
       if(before!==null && (!owner||owner!==account()))throw Error("Steam 계정이 바뀌었습니다. 다시 확인하세요.");
+      if (needsGameExit(game.appid)) throw Error("게임을 완전히 종료한 뒤 다시 시도하세요.");
       sent();
       return apply(game.mod_slug!, game.appid, before, confirmed,before===null?null:owner,game.build,game.path);
     });
     if (!game.build_mismatch) { void install(false); return; }
     confirmInstall((ok,cancel)=><ConfirmModal
-      strTitle="빌드 다름"
+      strTitle={t("빌드 다름")}
       strDescription={<div>
         <strong translate="no" style={{overflowWrap:"anywhere"}}>{game.name}</strong>
-        <div>설치된 게임 버전과 모드 지원 버전이 다릅니다. 설치하시겠습니까?</div>
+        <div>{t("설치된 게임 버전과 모드 지원 버전이 다릅니다. 설치하시겠습니까?")}</div>
         <div style={{ marginTop: 12, fontSize: 14, overflowWrap: "anywhere" }}>
-          설치된 Steam 빌드: <span translate="no">{game.build}</span><br />
-          {!!game.supported_builds?.length && <div>지원 Steam 빌드: <span translate="no">{game.supported_builds.join(", ")}</span></div>}
-          모드 지원 버전: <span translate="no">{supportVersion(game)}</span>
+          {t("설치된 Steam 빌드")}: <span translate="no">{game.build}</span><br />
+          {!!game.supported_builds?.length && <div>{t("지원 Steam 빌드")}: <span translate="no">{game.supported_builds.join(", ")}</span></div>}
+          {t("모드 지원 버전")}: <span translate="no">{supportVersion(game)}</span>
         </div>
       </div>}
-      strOKButtonText="예" strCancelButtonText={<span ref={focusCancel}>아니오</span>}
+      strOKButtonText={t("예")} strCancelButtonText={<span ref={focusCancel}>{t("아니오")}</span>}
       onOK={ok} onCancel={cancel}
     />,()=>void install(true));
   };
   const transferHeading = <>
-      <span className="grow">다운로드 작업 {transfers.length}/3</span>
-      {paused > 0 && <span className="tag" style={{color:ORANGE}}>{`일시정지 ${paused}개`}</span>}
+      <span className="grow">{t("다운로드 작업")} {transfers.length}/3</span>
+      {paused > 0 && <span className="tag" style={{color:ORANGE}}>{t("일시정지 {0}개", paused)}</span>}
   </>;
   const work = <>
-    {stale && <div className="warn" role="status">연결을 다시 확인하고 있습니다. 마지막으로 확인한 상태를 표시합니다.</div>}
+    {stale && <div className="warn" role="status">{t("연결을 다시 확인하고 있습니다. 마지막으로 확인한 상태를 표시합니다.")}</div>}
     {!selected && transfers.length > 0 && (multiple ?
       <DialogButton className="b transferToggle" aria-expanded={downloadsExpanded}
         onClick={()=>setDownloadsExpanded(value=>!value)}>
@@ -804,7 +849,7 @@ export function Content() {
       const target = local.find(g=>g.appid===j.appid);
       const title = target?.name || j.appid || "—";
       if (!selected && j.phase === "error") return <div key={j.appid} className="warn" style={{color:RED,overflowWrap:"anywhere"}} role="status">
-        <strong translate="no">{title}</strong> · {j.message || "작업에 실패했습니다."}
+        <strong translate="no">{title}</strong> · {messageText(j.message || "작업에 실패했습니다.")}
       </div>;
       return <div key={j.appid} className="stack">
         {!selected && !folded && <strong className="transferTitle" translate="no">{title}</strong>}
@@ -814,73 +859,73 @@ export function Content() {
     {showProgress && (
     <div style={{width: '100%', minWidth: 0}}>
       {!selected && (registration || !folded || progress.phase!=="download") && <div style={{fontSize: 13, marginBottom: 5, overflowWrap: 'anywhere'}}>
-        {progressTitle ? <span translate="no">{progressTitle}</span> : '게임 작업'}
+        {progressTitle ? <span translate="no">{progressTitle}</span> : t('게임 작업')}
       </div>}
       {registration ? <div className="card stack">
-        <div className="hint warntext" role="status">{registration==="offline" ? "연결을 확인하고 다시 시도하세요."
+        <div className="hint warntext" role="status">{t(registration==="offline" ? "연결을 확인하고 다시 시도하세요."
           : registration==="busy" ? "파일 작업이 진행 중입니다. 완료될 때까지 기다려 주세요."
-          : "작업 등록을 확인하지 못했습니다. 요청을 다시 보내지 않고 상태만 확인합니다."}</div>
+          : "작업 등록을 확인하지 못했습니다. 요청을 다시 보내지 않고 상태만 확인합니다.")}</div>
         <DialogButton className="b eclipseRecheck" aria-disabled={registration==="checking"} onClick={()=>void checkRegistration()}>
-          <Icon name="refresh"/>{registration==="checking" ? "확인 중…" : "작업 상태 다시 확인"}
+          <Icon name="refresh"/>{t(registration==="checking" ? "확인 중…" : "작업 상태 다시 확인")}
         </DialogButton>
       </div> : <WorkProgress stale={stale} key={progress.token ?? progress.phase} progress={progress} game={progressGame}
         compactTitle={folded && progress.phase==="download" ? progressTitle || progress.appid || "—" : undefined} />}
     </div>
   )}
     {visibleDownloads.length>0 && <div className="hint transferHint">
-      {visibleDownloads.some(j=>!j.paused) && <div>Decky를 재시작하면 다운로드를 이어받습니다.</div>}
-      {visibleDownloads.some(j=>j.paused) && <div>재시작 후 일시정지한 파일을 받으려면 같은 배포본에서 ‘다운로드만 하기’를 누르세요.</div>}
+      {visibleDownloads.some(j=>!j.paused) && <div>{t("Decky를 재시작하면 다운로드를 이어받습니다.")}</div>}
+      {visibleDownloads.some(j=>j.paused) && <div>{t("재시작 후 일시정지한 파일을 받으려면 같은 배포본에서 ‘다운로드만 하기’를 누르세요.")}</div>}
     </div>}
   </>;
   const notice = message && !registration && !(showProgress && (message === progress.message ||
     (progress.phase === 'done' && message === '작업이 완료되었습니다.'))) &&
     (!showProgress || !backendBusy || folded) &&
-      <div role="status" style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>{message}</div>;
+      <div role="status" style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>{messageText(message)}</div>;
   const canInstall = selected?.can_install && !!selected.mod_slug && !selected.installed && !selected.blocked_reason;
   const choosing = selected && !gameBusy && starting!==selected.appid;
-  return <Focusable ref={panel} className="eclipse-qam" flow-children="vertical" onCancel={detail ? e=>{
+  return <Focusable ref={panel} className="eclipse-qam" lang={language()} flow-children="vertical" onCancel={detail ? e=>{
     if(e.defaultPrevented)return;
     e.preventDefault();e.stopPropagation();setDetail(null);
   }:undefined}>
     <style>{css}</style>
-    {!ready && working ? <div className="hint" role="status" data-eclipse-loading="true">{message}</div> :
+    {!ready && working ? <div className="hint" role="status" data-eclipse-loading="true">{messageText(message)}</div> :
     selected ? <div className="stack">
       <div className="spread">
-        <DialogButton className="b flat eclipseBack" style={{width:'auto'}} onClick={() => setDetail(null)}>← 설치된 게임 목록</DialogButton>
-        <span className="muted">게임 설정</span>
+        <DialogButton className="b flat eclipseBack" style={{width:'auto'}} onClick={() => setDetail(null)}>{t("← 설치된 게임 목록")}</DialogButton>
+        <span className="muted">{t("게임 설정")}</span>
       </div>
       <div className="card main">
         <div className="h eclipseGameTitle">
           <span className="tile"><Icon name="pad" size={22}/></span>
           <div className="grow">
             <div className="gname" translate="no">{selected.name}</div>
-            <span className="detail">{selected.source === "shortcut" ? "비 Steam" : "Steam"} · {selected.appid}</span>
+            <span className="detail">{selected.source === "shortcut" ? t("비 Steam") : "Steam"} · {selected.appid}</span>
           </div>
         </div>
         <div className="spread statusLine">
           <SupportBadge supported={selected.mod_available} buildMismatch={selected.build_mismatch} pending={selected.verification_pending} blocked={selected.blocked_reason} />
           <span style={{color: selected.launch_pending ? ORANGE : selected.installed ? GREEN : undefined}}>
-            {selected.restore_pending ? '시작 옵션 복구 대기' : selected.launch_pending ? '시작 옵션 미완료' : selected.installed ? '적용됨' : '미적용'}
+            {t(selected.restore_pending ? '시작 옵션 복구 대기' : selected.launch_pending ? '시작 옵션 미완료' : selected.installed ? '적용됨' : '미적용')}
           </span>
         </div>
-        {selected.source !== "shortcut" && <Info label="Steam 빌드" value={selected.build || '확인 불가'} />}
-        {selected.installed && <Info label="설치 기록" value={<span translate="no">
-          {selected.installed_version || selected.installed_slug || "버전 미기록"}</span>}/>}
+        {selected.source !== "shortcut" && <Info label={t("Steam 빌드")} value={selected.build || t('확인 불가')} />}
+        {selected.installed && <Info label={t("설치 기록")} value={<span translate="no">
+          {selected.installed_version || selected.installed_slug || t("버전 미기록")}</span>}/>}
         {!!selected.supported_builds?.length && selected.build_mismatch &&
-          <Info label="지원 빌드" value={<span style={{color:ORANGE}}>{selected.supported_builds.join(", ")}</span>} />}
-        {selected.mod_version && <Info label={selected.installed ? "현재 배포 버전" : "모드 지원 버전"} value={<span translate="no">{supportVersion(selected)}</span>} />}
-        {!selected.installed && !!selected.download_size && <Info label={cached ? "받은 파일" : "다운로드"} value={sizeLabel(selected.download_size)} />}
+          <Info label={t("지원 빌드")} value={<span style={{color:ORANGE}}>{selected.supported_builds.join(", ")}</span>} />}
+        {selected.mod_version && <Info label={t(selected.installed ? "현재 배포 버전" : "모드 지원 버전")} value={<span translate="no">{supportVersion(selected)}</span>} />}
+        {!selected.installed && !!selected.download_size && <Info label={t(cached ? "받은 파일" : "다운로드")} value={sizeLabel(selected.download_size)} />}
         {(!selected.can_install || selected.blocked_reason || (selected.build_mismatch && !selected.supported_builds?.length)) &&
           <div className="warn" style={{color:selected.blocked_reason ? RED : ORANGE, marginTop:8}}>
-            {selected.blocked_reason || selected.support_reason}
+            {messageText(selected.blocked_reason || selected.support_reason)}
           </div>}
       </div>
       {work}
       {notice}
-      {starting===selected.appid && !transfer && <div role="status" className="hint">다운로드 준비 중…</div>}
+      {starting===selected.appid && !transfer && <div role="status" className="hint">{t("다운로드 준비 중…")}</div>}
       {choosing && <>
         {!selected.installed && !!game?.variants?.length && <>
-          <div className="heading">설치할 배포본 선택</div>
+          <div className="heading">{t("설치할 배포본 선택")}</div>
           {game.variants.map(v => <DialogButton key={v.mod_slug} className={selected.mod_slug === v.mod_slug ? 'b variantChoice active' : 'b variantChoice'}
             aria-pressed={selected.mod_slug === v.mod_slug}
             onClick={() => {
@@ -892,52 +937,54 @@ export function Content() {
           </DialogButton>)}
         </>}
         {(canInstall || selected.installed) && <div className="guidance">
-          {selected.notes?.map(note => <div key={note}>{note}</div>)}
-          {canInstall && selected.launch_required && <div>기존 Steam 시작 옵션에 모드 설정을 추가합니다.</div>}
-          {waitForExit ? <strong role="status" className="warntext">게임 종료 후 복구 가능</strong> :
-            <strong>{selected.installed ? "복구" : "설치"} 전 게임을 완전히 종료하세요.</strong>}
+          {selected.notes?.map(note => <div key={note}>{messageText(note)}</div>)}
+          {canInstall && selected.launch_required && <div>{t("기존 Steam 시작 옵션에 모드 설정을 추가합니다.")}</div>}
+          {waitForExit ? <strong role="status" className="warntext">{selected.installed && !selected.launch_pending
+            ? t("게임 종료 후 복구 가능") : messageText("게임을 완전히 종료한 뒤 다시 시도하세요.")}</strong> :
+            <strong>{t(selected.installed ? "복구 전 게임을 완전히 종료하세요." : "설치 전 게임을 완전히 종료하세요.")}</strong>}
         </div>}
         {((backendBusy && !showProgress) || (starting && !selected.installed)) &&
-          <div className="hint warntext" role="status">다른 작업이 진행 중입니다.</div>}
+          <div className="hint warntext" role="status">{t("다른 작업이 진행 중입니다.")}</div>}
         {canInstall && <>
-          {cached && <div className="hint" style={{color:GREEN}}>다운로드 완료 · 설치 전 파일을 다시 검증합니다.</div>}
-          <DialogButton className="b primary eclipseInstall" disabled={busy || (!cached && full) || !!starting}
+          {cached && <div className="hint" style={{color:GREEN}}>{t("다운로드 완료 · 설치 전 파일을 다시 검증합니다.")}</div>}
+          <DialogButton className="b primary eclipseInstall" disabled={busy || waitForExit || (!cached && full) || !!starting}
             onClick={() => requestInstall(selected)}>
-            <Icon name="box" />{cached ? "모드 설치" : "모드 다운로드 및 설치"}
+            <Icon name="box" />{t(cached ? "모드 설치" : "모드 다운로드 및 설치")}
           </DialogButton>
           {!cached && <>
             <DialogButton className="b eclipseDownload" disabled={!!starting || !progress || stale || full} onClick={()=>void startDownload(selected)}>
-              <Icon name="get" />다운로드만 하기
+              <Icon name="get" />{t("다운로드만 하기")}
             </DialogButton>
-            <div className="hint">{full ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "파일만 받으면 게임은 그대로 유지됩니다. 최대 3개 게임을 동시에 받을 수 있습니다."}</div>
+            <div className="hint">{t(full ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "파일만 받으면 게임은 그대로 유지됩니다. 최대 3개 게임을 동시에 받을 수 있습니다.")}</div>
           </>}
         </>}
-        {selected.launch_pending && !selected.restore_pending && <DialogButton className="b primary eclipseRestore" disabled={busy}
-          onClick={() => run(selected)}>시작 옵션 설정 다시 시도</DialogButton>}
+        {selected.launch_pending && !selected.restore_pending && <DialogButton className="b primary eclipseRestore" disabled={busy || waitForExit}
+          onClick={() => run(selected)}>{t("시작 옵션 설정 다시 시도")}</DialogButton>}
         {selected.installed && <DialogButton className="b red eclipseRestore" disabled={busy || waitForExit}
-          onClick={() => requestRestore(selected)}><Icon name="restore" />{selected.restore_pending ? "시작 옵션 복구 재시도" : "원상 복구"}</DialogButton>}
+          onClick={() => requestRestore(selected)}><Icon name="restore" />{t(selected.restore_pending ? "시작 옵션 복구 재시도" : "원상 복구")}</DialogButton>}
       </>}
     </div> : <div className="stack">
       {work}
       {notice}
       <div className="spread toolbar">
-        <div className="h heading"><Icon name="mark"/>{query ? "검색 결과 " : ""}{displayed.length}개 게임</div>
-        <DialogButton className="b eclipseRefresh" disabled={working || backendBusy} onClick={refresh} aria-label="게임 및 배포 목록 새로고침">
-          <Icon name="refresh" size={16}/>새로고침
+        <div className="h heading"><Icon name="mark"/>{t(query ? "검색 결과 {0}개 게임" : "{0}개 게임", displayed.length)}</div>
+        <DialogButton className="b eclipseRefresh" disabled={working || backendBusy} onClick={refresh} aria-label={t("게임 및 배포 목록 새로고침")}>
+          <Icon name="refresh" size={16}/>{t("새로고침")}
         </DialogButton>
       </div>
+      <LanguagePicker />
       {unavailable && <div className="warn">
-        {`Steam 앱 ${unavailable}의 시작 옵션이 미완료입니다. 게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.`}
+        {t("Steam 앱 {0}의 시작 옵션이 미완료입니다. 게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.", unavailable)}
       </div>}
       <Focusable flow-children="horizontal" className="h tabs">
         {filters.map(({label,match},index) => <DialogButton key={label}
           className={'b tab ' + (index === filter ? 'active' : 'flat')}
           aria-pressed={index === filter} onClick={() => setFilter(index)}>
-          {label} <span className="count">{matches.filter(match).length}</span>
+          {filterText(label)} <span className="count">{matches.filter(match).length}</span>
         </DialogButton>)}
       </Focusable>
       <div className="search">
-        <TextField bShowClearAction aria-label="설치된 게임 검색" placeholder="게임명, App ID, 버전 또는 빌드" value={search}
+        <TextField bShowClearAction aria-label={t("설치된 게임 검색")} placeholder={t("게임명, App ID, 버전 또는 빌드")} value={search}
           onChange={e => setSearch(e.target.value)} />
       </div>
       {displayed.map(game => <div key={game.appid} data-eclipse-id={game.appid}><DialogButton className="b game"
@@ -946,19 +993,19 @@ export function Content() {
           <div translate="no" className="name">{game.name}</div>
           <div className="meta">
             <SupportBadge supported={game.mod_available} buildMismatch={game.build_mismatch} pending={game.verification_pending} blocked={game.blocked_reason} />
-            {transferBadge(game.appid) ?? cachedBadge(game) ?? (game.launch_pending ? <span className="tag stateTag" style={{color:ORANGE}}><Icon name="warn" size={13}/>{game.restore_pending ? "시작 옵션 복구 대기" : "시작 옵션 미완료"}</span>
-              : game.installed ? <span className="tag stateTag" style={{color:GREEN}}><Icon name="box" size={13}/>적용됨</span>
-              : !!game.variants?.length ? <span className="muted">배포본 {game.variants.length}개</span> : null)}
+            {transferBadge(game.appid) ?? cachedBadge(game) ?? (game.launch_pending ? <span className="tag stateTag" style={{color:ORANGE}}><Icon name="warn" size={13}/>{t(game.restore_pending ? "시작 옵션 복구 대기" : "시작 옵션 미완료")}</span>
+              : game.installed ? <span className="tag stateTag" style={{color:GREEN}}><Icon name="box" size={13}/>{t("적용됨")}</span>
+              : !!game.variants?.length ? <span className="muted">{t("배포본 {0}개", game.variants.length)}</span> : null)}
           </div>
         </div>
         <Icon name="right" size={15} />
       </DialogButton></div>)}
       {ready && !displayed.length && <div className="card empty" role="status">
-        {!local.length ? '설치된 Steam 게임을 찾지 못했습니다.' : query ? '검색 결과가 없습니다.' : '이 항목에 해당하는 게임이 없습니다.'}
+        {t(!local.length ? '설치된 Steam 게임을 찾지 못했습니다.' : query ? '검색 결과가 없습니다.' : '이 항목에 해당하는 게임이 없습니다.')}
         {!!local.length && <DialogButton className="b" onClick={()=>{
           setSearch(""); setFilter(0);
           panel.current?.querySelector<HTMLElement>(".tabs button")?.focus();
-        }}>전체 게임 보기</DialogButton>}
+        }}>{t("전체 게임 보기")}</DialogButton>}
       </div>}
     </div>}
   </Focusable>;

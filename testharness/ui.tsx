@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Router as launchRouter } from '@decky/ui';
 import { Content } from '../src/Content';
+import { messageText, t } from '../src/locale';
+import { language, languages, recognizeLanguage, selectLanguage, storageKey, syncLanguage, watchLanguage } from '../src/locale/language';
 import { currentLaunchOptions, syncLaunch, verificationClock } from '../src/launch';
 
 verificationClock.wait = async () => {};
@@ -97,6 +100,33 @@ const button = (text: string) => {
 const click = async (text: string) => { await act(async () => {button(text).click(); await tick();}); };
 const poll = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); }); };
 
+assert.equal(recognizeLanguage('koreana'), 'ko');
+assert.equal(recognizeLanguage('zh_Hant_HK.UTF-8'), 'zh-tw');
+assert.equal(recognizeLanguage('schinese'), 'zh-cn');
+assert.equal(recognizeLanguage('ja-JP'), 'ja');
+const client = (globalThis as any).SteamClient;
+let finishOldRead!: (s:string) => void;
+client.Settings={GetCurrentLanguage:()=>new Promise<string>(resolve=>{finishOldRead=resolve;})};
+const oldRead=syncLanguage();
+client.Settings.GetCurrentLanguage=async()=>'tchinese';
+await syncLanguage();
+finishOldRead('japanese');
+await oldRead;
+assert.equal(language(),'zh-tw');
+client.Settings.GetCurrentLanguage=async()=>{throw Error('offline');};
+await syncLanguage();
+assert.equal(language(),'zh-tw');
+client.Settings.GetCurrentLanguage=async()=>'french';
+await syncLanguage();
+assert.equal(language(),'en');
+assert.equal(messageText('Error: Steam 계정이 변경되었습니다.'),'Steam account changed.');
+assert.equal(messageText('저장된 설치 규칙을 사용합니다. 저장된 배포 목록을 사용합니다.'),'Using saved install rules. Using the saved catalog.');
+assert.equal(messageText('복사 중 · 설치 보류.pak'),'Copying · 설치 보류.pak');
+assert.equal(messageText('복사 중 · 원본으로 복구했습니다.'),'Copying · 원본으로 복구했습니다.');
+assert.equal(t('{0}분 {1}초',2,9),'2m 9s');
+client.Settings.GetCurrentLanguage=async()=>'koreana';
+await syncLanguage();
+const stopLanguage=watchLanguage();
 await act(async () => { root.render(<Content />); await tick(); });
 assert.ok(host.textContent?.includes('6개 게임'));
 assert.deepEqual(refreshed,[false,true]);
@@ -104,6 +134,13 @@ const green = [...host.querySelectorAll('span')].find(s => s.textContent === '�
 const red = [...host.querySelectorAll('span')].find(s => s.textContent === '지원안함');
 assert.equal(green?.style.color, 'rgb(114, 230, 160)');
 assert.equal(red?.style.color, 'rgb(255, 136, 136)');
+// The game can start between opening this panel and applying a mod.
+launchRouter.MainRunningApp={appid:1};
+await click('Supported Game');
+assert.equal(button('모드 다운로드 및 설치').disabled,true);
+assert.equal(button('다운로드만 하기').disabled,false);
+await click('설치된 게임 목록');
+launchRouter.MainRunningApp=undefined;
 const orange = [...host.querySelectorAll('span')].find(s => s.textContent === '빌드 다름');
 assert.equal(orange?.style.color, 'rgb(255, 180, 84)');
 await click('빌드 다름 1');
@@ -127,6 +164,60 @@ assert.equal(host.querySelectorAll('[data-eclipse-id]').length,1);
 assert.ok(host.textContent?.includes('Multi Game'));
 await search('402');
 assert.ok(host.textContent?.includes('Mismatch Game'));
+// Change language while filtered. Neither the query nor an in-flight task should reset.
+async function chooseLanguage(option: string) {
+  await act(async () => { host.querySelector<HTMLButtonElement>('.eclipseLanguage')!.click(); await tick(); });
+  const rows = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] .b')];
+  assert.equal(rows.length,6);
+  const choice=rows.find(row=>row.textContent===option);
+  assert.ok(choice);
+  await act(async () => { choice.click(); await tick(); });
+  assert.equal(document.querySelector('[role=dialog]'),null);
+}
+for (const [id,title] of Object.entries(languages)) {
+  await chooseLanguage(title);
+  assert.equal(localStorage.getItem(storageKey),id);
+  assert.equal(host.querySelector('.eclipse-qam')?.getAttribute('lang'),id);
+  assert.equal(host.querySelector('input')?.value,'402');
+  assert.equal(host.querySelector('.game .name')?.textContent,'Mismatch Game');
+  assert.equal(host.querySelector('.eclipseRefresh')?.textContent,t('새로고침'));
+  if(id!=='ko') {
+    assert.doesNotMatch(host.textContent!,/[가-힣]/);
+    assert.doesNotMatch(messageText('다운로드 중 · 120 / 250 MiB'),/[가-힣]/);
+    assert.doesNotMatch(messageText('Error: 시작 옵션 기록 응답이 지연됩니다. 다시 시도하세요.'),/[가-힣]/);
+  }
+}
+await chooseLanguage('English');
+client.Settings.GetCurrentLanguage=async()=>'japanese';
+await act(async()=>{ window.dispatchEvent(new window.Event('languagechange')); await tick(); });
+assert.equal(language(),'en');
+assert.equal(host.querySelector('.tab:nth-child(3)')!.textContent,'Mismatch 1');
+await click('Mismatch Game');
+await click('Download and install mod');
+assert.match(document.querySelector('[role=dialog]')!.textContent!,/Install anyway\?.*400.*401, 402/);
+await click('No');
+await click('Installed games');
+assert.equal(calls.length,0);
+assert.deepEqual(refreshed,[false,true]);
+await chooseLanguage('Steam (Auto) · 日本語');
+assert.equal(language(),'ja');
+assert.equal(localStorage.getItem(storageKey),'auto');
+assert.equal(localStorage.getItem('decky-proton-fsr:language:1'),null);
+client.Settings.GetCurrentLanguage=async()=>'koreana';
+await act(async()=>{await syncLanguage();});
+assert.equal(language(),'ko');
+const setItem=window.Storage.prototype.setItem;
+try {
+  window.Storage.prototype.setItem=()=>{throw Error('storage unavailable');};
+  await chooseLanguage('English');
+  assert.match(host.querySelector('[role=alert]')!.textContent!,/session only/);
+} finally {
+  window.Storage.prototype.setItem=setItem;
+}
+await chooseLanguage('Steam (Auto) · 한국어');
+assert.equal(host.querySelector('[role=alert]'),null);
+stopLanguage();
+delete client.Settings;
 await search('');
 assert.equal(host.querySelectorAll('[data-eclipse-id]').length,6);
 await click('지원 2');
@@ -154,6 +245,11 @@ await poll();
 assert.equal(host.querySelectorAll('[role=progressbar]').length,2);
 assert.equal(host.querySelectorAll('.transferControl').length,0);
 await click('다운로드 작업 2/3');
+await act(async()=>{selectLanguage('en');});
+assert.equal(host.querySelectorAll('[role=progressbar]').length,2);
+assert.equal(host.querySelector('.transferControl')!.textContent,'Pause');
+assert.deepEqual(controls,[]);
+await act(async()=>{selectLanguage('auto');});
 await click('일시정지');
 await click('일시정지');
 assert.deepEqual(controls,['a:pause']);
@@ -413,6 +509,25 @@ await click('Supported Game');
 assert.equal(button('원상 복구').disabled,false);
 await act(async()=>offline.unmount());
 
+// A transient error in the pending-task lookup must not skip the first refresh forever.
+const readPending=backend.launch_task;
+let pendingReads=0, catalogUpdates=0;
+backend.launch_task=async(id:string|null)=>{
+  if(id===null && pendingReads++===0) throw Error('Temporary disconnect');
+  return readPending(id);
+};
+backend.catalog=async(refresh:boolean)=>{
+  if(refresh) catalogUpdates++;
+  return {needs_refresh:!refresh};
+};
+const transient=createRoot(host);
+await act(async()=>{ transient.render(<Content/>);await tick(); });
+await poll();
+assert.equal(catalogUpdates,1);
+assert.equal(pendingReads,2);
+await act(async()=>transient.unmount());
+backend.launch_task=readPending;
+
 // Initial status may be hashing a large cache. Do not hide the library or start a write.
 let firstStatus!: () => void;
 backend.catalog=async()=>({});
@@ -479,11 +594,16 @@ await assert.rejects(currentLaunchOptions('1'),/계정/);
 (globalThis as any).g_AccountID=123;
 
 // Steam can publish one optimistic echo and then revert to the previous value.
-const { Router: launchRouter } = await import('@decky/ui');
 let sample=0, dispatches=0, acknowledgements=0;
 backend.launch_task=async()=>task;
 backend.finish_launch=async()=>{++acknowledgements;return {ok:true};};
 backend.fail_launch=async()=>{throw Error('disconnected');};
+launchRouter.MainRunningApp={appid:1};
+steam.Apps={GetAppLaunchOptions:async()=>originalOptions,SetAppLaunchOptions:()=>{dispatches++;}};
+await assert.rejects(syncLaunch('1'),/종료/);
+assert.equal(dispatches,0);
+assert.equal(acknowledgements,0);
+launchRouter.MainRunningApp=undefined;
 steam.Apps={
   GetAppLaunchOptions:async()=>++sample===3 ? on : originalOptions,
   SetAppLaunchOptions:()=>{++dispatches;},
