@@ -1,16 +1,20 @@
-# 자동 설치 지원 게임 60개 · 배포본 62개
+# Decky Eclipse · 60 games and 62 mod releases
 
-모든 항목에 자동 다운로드·압축 해제·백업·적용·원상 복구 규칙이 있습니다. 지원 버전과 제작자의 조건은 아래를 확인하세요. 실제 Steam Deck 게임 플레이 호환성은 별도로 확인해야 합니다.
+**English** · [한국어](SUPPORTED_GAMES.ko.md)
 
-| 게임 | Steam AppID | 지원 빌드 또는 버전 | 파일 수 | 선택한 프리셋 |
+[Installing and restoring mods with Decky Eclipse](../README.md)
+
+Decky Eclipse can download and extract each release, back up the original files, install the mod, and restore the game. Before installing, check your game version against the table and read the [game-specific instructions](#game-specific-instructions). Installation support does not guarantee that the game will run correctly on Steam Deck.
+
+| Game | Steam App ID | Supported build or version | Files | Selected preset |
 |---|---|---|---:|---|
 | 007 First Light | 3768760 | 23388781 | 4 | For Cracked/SSGI_Off/007 First Light |
-| Alan Wake 2 | 비 Steam 바로가기 | 1.2.11 | 1 | Alan Wake 2 |
+| Alan Wake 2 | Non-Steam shortcut | 1.2.11 | 1 | Alan Wake 2 |
 | Aphelion | 1966410 | 22817886 | 1 | Aphelion |
 | Avowed | 2457220 | 21896425 | 1 | Avowed |
 | Black Myth: Wukong | 2358720 | 21393610 | 2 | Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026/For Licence/Black Myth Wukong |
 | Borderlands 4 | 1285190 | 26007962 (v1.11) | 1 | Borderlands 4 |
-| Burnout Paradise Remastered | 1238080 | Pirated copy of the game, version - 1.0.0.0 | 3 | Burnout Paradise Remastered |
+| Burnout Paradise Remastered | 1238080 | 1.0.0.0 (unofficial copy) | 3 | Burnout Paradise Remastered |
 | Carmageddon: Rogue Shift | 1712100 | 22096863 | 4 | Carmageddon Rogue Shift |
 | Clair Obscur: Expedition 33 | 1903340 | 23765773 | 8 | Clair Obscur Expedition 33 |
 | Crisol Theater of Idols | 1790930 | 22197285 | 2 | Crisol Theater of Idols |
@@ -25,7 +29,7 @@
 | Gothic 1 Remake | 1297900 | 26394867 | 1 | Gothic 1 Remake |
 | Halo: Campaign Evolved | 2806050 | 24439566 | 2 | Halo Campaign Evolved |
 | Hell is Us | 1620730 | 22619438 | 8 | Hell is Us |
-| Hogwarts Legacy | 990080 | 1613387, 1117238, 1613387. | 8 | For Steam Licence/Hogwarts Legacy |
+| Hogwarts Legacy | 990080 | 1613387, 1117238 | 8 | For Steam Licence/Hogwarts Legacy |
 | Indiana Jones and the Great Circle | 2677660 | 20338839 | 2 | For licence/Indiana Jones and the Great Circle |
 | INDIKA | 1373960 | 15648284 | 4 | Variant 2/INDIKA |
 | JDM: Japanese Drift Master | 1153410 | 23818333 | 2 | JDM Japanese Drift Master |
@@ -36,7 +40,7 @@
 | METAL GEAR SOLID Δ: SNAKE EATER | 2417610 | 21521628 | 8 | Metal Gear Solid Delta Snake Eater |
 | MindsEye | 3265250 | 21757906 | 2 | MindsEye |
 | Mortal Kombat 1 | 1971870 | 17941244 | 6 | Mortal Kombat 1 |
-| Need for Speed Most Wanted (2012) | 1262560 | Pirated copy, version - 1.5.0.0 | 1489 | Lite Version/Need for Speed Most Wanted |
+| Need for Speed Most Wanted (2012) | 1262560 | 1.5.0.0 (unofficial copy) | 1489 | Lite Version/Need for Speed Most Wanted |
 | NINJA GAIDEN 2 Black | 3287520 | 17251493 | 2 | For Linence/NINJA GAIDEN 2 Black |
 | Nobody Wants to Die | 1939970 | 1.0.1.0.46.065 | 4 | Nobody Wants to Die |
 | Pacific Drive | 1458140 | 21896301 | 2 | Pacific Drive |
@@ -53,12 +57,12 @@
 | Starfield | 1716740 | 19278288 | 9 | For Licence v2/Starfield |
 | Stellar Blade | 3489700 | 19963153 | 1 | v1/StellarBlade |
 | Styx Blades of Greed | 3290690 | 21847243 | 2 | Styx Blades of Greed |
-| The Blood of Dawnwalker | 3751260 | 26580083 | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
-| The Blood of Dawnwalker (1.1.0 비공식 포트) | 3751260 | 26379537 | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
+| The Blood of Dawnwalker | 3751260 | 26580083 (v1.2.0) | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
+| The Blood of Dawnwalker (1.1.0 unofficial port) | 3751260 | 26379537 | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
 | The Callisto Protocol | 1544020 | 14745831 | 2 | For Licence/The Callisto Protocol |
 | The Elder Scrolls IV: Oblivion Remastered | 2623190 | 19115871 | 4 | The Elder Scrolls IV Oblivion Remastered |
 | The Medium | 1293160 | 1.0.184 | 5 | The Medium |
-| The Witcher 3: Wild Hunt (Steam DX12) | 292030 | 26238013 | 2 | The Witcher 3 |
+| The Witcher 3: Wild Hunt (Steam DX12) | 292030 | 26238013 (v5.0.16) | 2 | The Witcher 3 |
 | The Outer Worlds 2 | 1449110 | 24225441 | 8 | For Licence/The Outer Worlds 2 |
 | The Talos Principle Reawakened | 2806640 | 20246915 | 3 | The Talos Principle Reawakened |
 | Tony Hawk's Pro Skater 3 + 4 | 2545710 | 18871623 | 11 | For Licence/Tony Hawks Pro Skater 3 Plus 4 |
@@ -67,105 +71,118 @@
 | Wreckfest 2 | 1203190 | 22265154 | 1038 | Wreckfest 2 |
 | WUCHANG: Fallen Feathers | 2277560 | 20781879 | 5 | v1/For License/Wuchang Fallen Feathers |
 
-## 별도 상태
+## Availability and build notes
 
-- 니드 포 스피드 히트는 보안 경고로 신규 설치 보류 중입니다. 기존 설치 기록의 복구는 지원합니다.
-- 드래곤 에이지 베일가드는 다운로드 링크를 기다리고 있습니다.
-- 던워커, 스토커 2, 스파이더맨 2, 고딕 1 리메이크는 홈페이지 설명의 빌드가 배포 파일과 달라 파일을 확인한 빌드를 표시합니다.
+- **Need for Speed Heat** is on hold after a security warning. You can restore an existing installation if Eclipse has its install record.
+- **Dragon Age: The Veilguard** has no download link yet.
+- For The Blood of Dawnwalker 1.2.0, S.T.A.L.K.E.R. 2, Reanimal, Marvel’s Spider-Man 2, and Gothic 1 Remake, the bundled catalog lists different builds from those in the archives. The table shows the builds verified against the archives.
 
-## 게임별 안내
+## Game-specific instructions
 
 ### 007 First Light
 
-- SSGI Off 프리셋입니다. 제작자는 비정품 1.0.0.0 기준으로 안내하며, 정품 호환성은 확인되지 않았습니다.
+- Eclipse installs the SSGI Off preset. The release targets an unofficial copy of build `23388781`. Compatibility with the official release is unverified.
 
 ### Alan Wake 2
 
-- Steam에 추가한 비 Steam 게임 바로가기도 인식합니다. 바로가기 이름은 Alan Wake 2, 실행 파일은 실제 AlanWake2.exe로 지정하세요.
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- Eclipse recognizes non-Steam shortcuts added to Steam. Name the shortcut `Alan Wake 2` and point it to the game’s actual `AlanWake2.exe` file.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### Black Myth: Wukong
 
-- 최초 설치 전 원본 게임의 셰이더 컴파일을 완료하고 게임을 종료하세요.
+- Before installing the mod for the first time, let the original game finish compiling shaders, then exit the game.
+
+### Borderlands 4
+
+- The author recommends TSR for resolution scaling.
 
 ### Burnout Paradise Remastered
 
-- 제작자는 비정품 1.0.0.0 기준으로 안내합니다. 정품 호환성은 확인되지 않았습니다. Legion Go 전용 변형은 제외합니다.
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- The author’s instructions cover an unofficial copy of version 1.0.0.0. Compatibility with the official release is unverified. Eclipse skips the Legion Go variant.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### Cyberpunk 2077 (2.3)
 
-- 데칼을 끄는 성능 우선 v2를 설치합니다. 게임 설정에서 AMD 동시 멀티스레딩을 끄는 것은 직접 설정해야 합니다.
-- 사이트 표기는 2.31이지만 실제 압축 파일의 Readme는 2.3을 지정합니다. 해당 버전을 확인하세요.
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- Eclipse installs the v2 performance preset with decals disabled. Manually turn off AMD Simultaneous Multithreading (SMT) in the game settings.
+- The site lists version 2.31, but the readme inside the archive specifies 2.3. Check that your version matches the archive.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### Cyberpunk 2077 (2.51 GI-Off)
 
-- Steam 2.51 전용 비공식 모드입니다. 전역 조명과 데칼을 끄는 v2를 적용합니다. 다른 버전에는 설치하지 마세요.
-- 기존 weather.archive는 충돌 방지를 위해 백업 후 제외합니다. 게임 설정에서 AMD 동시 멀티스레딩(SMT)을 직접 끄세요.
+- This unofficial mod targets Steam version 2.51 only. The v2 preset disables global illumination and decals. Do not install it on other versions.
+- Eclipse backs up and removes the existing `weather.archive` to avoid conflicts. Manually turn off AMD Simultaneous Multithreading (SMT) in the game settings.
 
 ### Hogwarts Legacy
 
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### INDIKA
 
-- 성능 우선 Variant 2(옷 물리 끔)를 설치합니다. 게임을 다시 켠 뒤 Temporal Upsampling 설정을 한 번 전환해야 합니다.
+- Eclipse installs the performance preset Variant 2, which turns off cloth physics. Restart the game and toggle Temporal Upsampling once.
 
 ### Mafia The Old Country
 
-- 정품 Steam Deck 프리셋입니다. 제작자는 NPC 감소로 일부 진행 문제가 생길 수 있다고 안내합니다. 문제가 생기면 원상 복구하세요.
+- The Steam Deck preset targets the official release. The author warns that reducing the NPC count may block progress. Restore the original files if this happens.
 
 ### Need for Speed Most Wanted (2012)
 
-- 제작자는 비정품 1.5.0.0 기준으로 안내합니다. 정품 호환성은 확인되지 않았습니다.
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- The author’s instructions cover an unofficial copy of version 1.5.0.0. Compatibility with the official release is unverified.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### Nobody Wants to Die
 
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### Reanimal
 
-- Steam Deck 화면에 맞는 16:10 프리셋을 설치합니다.
+- Eclipse installs the 16:10 preset for the Steam Deck display.
 
 ### S.T.A.L.K.E.R. 2 Heart of Chornobyl
 
-- Steam 2.1 최적화 프리셋을 설치합니다. 설치 후 첫 실행에서 셰이더 컴파일을 완료하세요.
+- Eclipse installs the optimization preset for Steam version 2.1. Let shader compilation finish the first time you launch the game after installation.
 
 ### STAR WARS Jedi: Survivor
 
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
 
 ### Star Wars Outlaws
 
-- Steam Deck용 기본 Mod 프리셋을 설치합니다. 제작자는 SDWEAK 사용 및 게임 내 그래픽 프리셋을 Medium→Low로 변경할 것을 안내합니다.
-- SteamOS·Proton 버전에 종속되는 사전 생성 셰이더 캐시는 설치하지 않습니다. 게임에서 자체 생성합니다.
+- Eclipse installs the default Mod preset for Steam Deck. The author recommends using SDWEAK and switching the in-game graphics preset from Medium to Low.
+- Eclipse skips the prebuilt shader cache because it depends on specific SteamOS and Proton versions. The game generates its own cache.
 
 ### STAR WARS Zero Company™
 
-- 제작자는 Steam Deck에서 그래픽 설정을 최소로 낮추고 환경 지오메트리 세부 수준(Environment Geometry Detail)을 켜는 것을 권장합니다.
+- On Steam Deck, the author recommends using the lowest graphics settings and turning on Environment Geometry Detail.
 
 ### Starfield
 
-- 성능 우선 정품 v2와 제작자가 필수로 지정한 약 8.9 GB 추가 텍스처를 함께 설치합니다. 충분한 다운로드·백업 공간이 필요합니다.
+- Eclipse installs the v2 performance preset for the official release and about 8.9 GB of additional textures required by the author. Allow enough disk space for downloads and backups.
 
 ### The Blood of Dawnwalker
 
-- Steam Deck용 동적 해상도 30 FPS 프리셋을 설치합니다.
+- Eclipse installs the Steam Deck dynamic resolution preset targeting 30 FPS.
+
+### The Blood of Dawnwalker (1.1.0 unofficial port)
+
+- This unofficial port targets the official Steam release. It uses dynamic resolution to target 30 FPS.
+- The port author specifies internal build 265636. Check that you have version 1.1.0, patch 3.
 
 ### The Medium
 
-- Steam 빌드 ID가 명시되지 않은 배포본입니다. 설치 전 위 지원 버전과 게임 버전을 확인하세요.
+- This release specifies no Steam build ID. Compare your game version with the table before installing.
+
+### The Witcher 3: Wild Hunt (Steam DX12)
+
+- This release targets the Steam DX12 version. Disable in-game mods (mod.io) and follow the release instructions for FSR quality, dynamic resolution, and other graphics settings. Reselect the in-game graphics preset after restoring the game.
 
 ### The Talos Principle Reawakened
 
-- 동봉된 dxgi.dll이 Proton에서도 로드되도록 dxgi DLL 오버라이드를 자동 설정합니다.
+- Eclipse sets a `dxgi` DLL override so that Proton loads the mod’s `dxgi.dll`.
 
 ### Wreckfest 2
 
-- 먼저 원본 게임을 한 번 실행해 자체 파일 검사를 완료하세요.
+- Launch the original game once and let it finish checking its files.
 
 ### WUCHANG: Fallen Feathers
 
-- 정품용 v1(67% 렌더 해상도) 프리셋을 설치합니다.
+- Eclipse installs the v1 preset for the official release at 67% render resolution.

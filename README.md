@@ -1,91 +1,100 @@
 # Decky Eclipse
 
-**Decky Eclipse**는 Steam Deck에 설치된 게임을 찾아 ECLIPSE 최적화 모드의 지원 여부와 빌드 차이를 보여 주는 Decky Loader 플러그인입니다. 게임을 선택하면 모드 다운로드부터 압축 해제, 원본 백업, 설치까지 진행합니다. 원상 복구를 누르면 백업한 파일과 시작 옵션을 되돌립니다.
+**English** · [한국어](README.ko.md)
 
-**새로고침**을 누르면 배포 사이트의 목록과 [Decky Proton FSR의 설치 규칙](https://github.com/sunim87/decky-proton-fsr/blob/main/eclipse_mod/recipes.json)을 함께 받습니다. 통합본 설치는 필요하지 않습니다.
+Install ECLIPSE optimization mods from the **Steam Deck Quick Access menu**. Decky Eclipse finds your installed games, compares Steam builds, and backs up the files a mod changes. You can restore the previous files and launch options from the same game page.
 
-**현재 버전: v0.2.13** · [릴리스 다운로드](https://github.com/sunim87/decky-eclipse/releases/latest) · [60개 지원 게임](docs/SUPPORTED_GAMES.md) · [변경 내역](CHANGELOG.md)
+**[Download v0.2.13 for Decky](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.13/Decky-Eclipse-v0.2.13.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.13/Decky-Eclipse-v0.2.13.zip.sha256) · [Release notes](https://github.com/sunim87/decky-eclipse/releases/tag/v0.2.13)
 
-## 표시 언어
+[60 games · 62 mod releases](docs/SUPPORTED_GAMES.md) · [Install](#install-or-update) · [Language](#language) · [Downloads](#downloads) · [Restore](#restore) · [Changelog](CHANGELOG.md)
 
-게임 목록 상단의 **언어**에서 **한국어 · English · 日本語 · 简体中文 · 繁體中文** 중 하나를 선택하면 바로 적용됩니다. 기본값인 **Steam 자동**은 Steam의 표시 언어를 따르며, 지원하지 않는 언어는 영어로 표시합니다.
+<!-- screenshots:start -->
+| Installed games | Downloads | Game settings |
+| :---: | :---: | :---: |
+| ![Game library with compatibility badges](docs/screenshots/v0.2.13/en/library.png) | ![Download progress and transfer controls](docs/screenshots/v0.2.13/en/download.png) | ![Cyberpunk 2077 build and mod release choices](docs/screenshots/v0.2.13/en/game.png) |
 
-선택한 언어는 기기에 저장됩니다. Steam과 Decky Proton FSR의 언어 설정은 그대로 유지됩니다. 게임명, 배포본 버전, 파일 경로와 시작 옵션은 원문으로 표시합니다.
+These screenshots show v0.2.13 with sample games in a simulated Steam and Decky environment.
+<!-- screenshots:end -->
 
-## 주요 기능
+## Install or update
 
-- 전체·지원·빌드 다름·적용됨 탭으로 게임을 구분하고 게임명, App ID, 배포본 버전, 빌드 번호로 검색
-- 최대 3개 게임 동시 다운로드, 일시정지·이어받기·취소, 전송 속도 및 예상 남은 시간 표시
-- 여러 작업을 접어서 보거나 펼쳐서 게임별로 제어하고, 배포본별 다운로드 완료 상태를 확인
-- Steam 라이브러리와 microSD에 설치된 게임 탐색, 비 Steam 게임 바로가기 인식
-- 지원 게임 60개(배포본 62개)의 자동 다운로드·압축 해제·백업·설치·원상 복구
-- 게임별 설정 화면에서 설치·복구, 전체 진행률 및 다운로드·백업·복사 상태 표시
-- 게임 목록에서 Proton, Steam Linux Runtime, Steamworks 재배포 패키지, ProtonPlus 등 도구 제외
-- 필요한 시작 옵션과 Proton DLL 자동 설정 및 설치 전 상태로 복구
-- **새로고침**으로 최신 배포 목록과 GitHub의 검증된 설치 규칙을 함께 반영합니다. 검증을 마친 모드는 플러그인을 다시 설치하지 않고 적용할 수 있습니다.
-- 대용량 파일 구간 다운로드·재시도, SHA-256 검사, 게임 실행 중 설치 차단
+1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Eclipse-v0.2.13.zip** above and leave it zipped. GitHub’s **Source code** archives are for developers.
+2. Open Decky settings. Turn on **General → Developer Mode**, then go to **Developer → Install Plugin from ZIP File** and select the ZIP. Keep your existing plugin settings and backups when updating.
+3. Press **…** and open **Decky → Decky Eclipse**. The first time you open the panel after an update, the plugin checks for new releases and install rules. Select **Refresh** to check again at any time.
 
-| 표시 | 의미 |
-|---|---|
-| 🟢 지원 | 모드가 있고 빌드 불일치가 확인되지 않음 |
-| 🟠 빌드 다름 | 설치된 Steam 빌드와 모드 지원 빌드가 다름 |
-| 🟠 검증 대기 | 다운로드 링크가 없거나 검증된 규칙과 일치하지 않음 |
-| 🔴 설치 보류 | 보안 경고가 있거나 설치 기록을 읽을 수 없어 설치 중지 |
-| 🔴 지원안함 | 해당 게임을 배포 목록에서 찾지 못함 |
+**Switching from Decky Proton FSR?** Restore any mods you applied through its Eclipse tab before installing the standalone plugin. The tab locks while Decky Eclipse is installed. If a game still has a backup record in the integrated plugin, Decky Eclipse blocks a second installation for that game.
 
-빌드 ID가 명시되지 않았거나 비 Steam 게임이라 비교할 수 없는 경우에는 빌드 불일치로 판정하지 않습니다.
+## Language
 
-## 설치 및 사용
+Choose **Language** above the game list. **Steam (Auto)** follows Steam’s display language and falls back to English for unsupported languages. You can also choose **English, 한국어, 日本語, 简体中文, or 繁體中文**.
 
-**통합본에서 전환하는 경우** 독립형 설치 시 Decky Proton FSR의 이클립스 탭이 잠깁니다. 통합본에서 적용한 모드는 전환 전에 원상 복구하세요. 통합본 전용 폴더에 같은 게임의 복구 기록이 남아 있으면 독립형에서 중복 설치를 차단합니다.
+The selection takes effect immediately and is saved on the device. It leaves the Steam and Decky Proton FSR language settings alone. You can switch languages without losing the search, filter, or active downloads. Game titles, release identifiers, paths, and launch options keep their original text.
 
-1. 설치할 파일은 `Decky-Eclipse-v0.2.13.zip`입니다. [릴리스 목록](https://github.com/sunim87/decky-eclipse/releases)에서 버전과 체크섬을 확인하세요.
-2. Decky Loader 설정에서 개발자 모드를 켜고 ZIP 설치 기능으로 설치합니다. 기존 버전은 같은 플러그인으로 업데이트됩니다.
-3. Decky 메뉴에서 **Decky Eclipse**를 엽니다. 업데이트 후 첫 실행 시 최신 목록과 규칙을 자동으로 받습니다. 배포 목록과 설치 규칙 중 하나만 갱신되더라도 받은 자료를 유지하고, 다음에 열 때 다시 확인합니다.
-   같은 게임에 여러 배포본이 있다면 게임 설정의 **설치할 배포본 선택**에서 버전을 확인하세요. 사이버펑크 2077은 2.3과 2.51, 던워커는 1.1.0과 1.2.0을 구분합니다.
-4. 게임을 완전히 종료한 뒤 **모드 다운로드 및 설치**를 누릅니다.
-5. 다운로드 → 파일 검사 → 압축 해제 → 원본 백업 → 파일 적용 → 필요한 시작 옵션 설정이 자동 진행됩니다.
-6. 원래 상태로 돌아가려면 같은 게임의 **원상 복구**를 누르고 게임과 배포본을 확인한 뒤 **복구 실행**을 누릅니다. 이전 버전에서 설치한 모드는 기록에 남아 있는 배포본 식별자만 표시될 수 있습니다.
+## Find a game
 
-**다운로드만 하기**를 선택하면 게임 파일은 그대로 유지됩니다. 진행 중인 다운로드는 Decky 재시작 후 자동으로 이어받습니다. 일시정지한 경우 같은 배포본에서 **다운로드만 하기**를 다시 선택하세요. 다운로드 취소를 확정하면 해당 파일의 조각을 삭제합니다.
+Decky Eclipse checks Steam libraries, including microSD cards, and non-Steam shortcuts. It hides tools such as Proton, Steam Linux Runtime, Steamworks Common Redistributables, and ProtonPlus. For a non-Steam game such as **Alan Wake 2**, point the shortcut at the game executable and use its English title.
 
-빌드가 달라도 설치 버튼을 사용할 수 있습니다. 다음 확인창에서 **예**를 선택한 경우에만 설치합니다. **아니오** 또는 창 닫기는 다운로드와 파일 변경 없이 취소합니다.
+Filter by **All**, **Supported**, **Mismatch**, or **Applied**. Search by name, App ID, version, or build number.
 
-> 설치된 게임 버전과 모드 지원 버전이 다릅니다. 설치하시겠습니까?
+| Status | What to do |
+| --- | --- |
+| 🟢 Supported | Open the game and check the listed version. No build mismatch was detected. |
+| 🟠 Build mismatch | Compare the installed Steam build and the builds listed for this mod before continuing. |
+| 🟠 Awaiting verification | A download link or matching install rule is missing. Refresh after the release has been verified. |
+| 🔴 Install on hold | A safety warning or an unreadable installation record blocks a new install. Read the game page before proceeding. |
+| 🔴 Unsupported | No matching release was found. Check the game name and refresh the catalog. |
 
-확인창에는 게임명과 설치된 Steam 빌드, 모드의 지원 빌드와 버전이 함께 표시됩니다. 기본 선택은 **아니오**입니다. 빌드 불일치 확인은 파일 설치를 허용하는 기능이며, 다른 버전에서의 게임 호환성을 보장하지는 않습니다.
+A green badge can also appear when a release has no Steam build ID or the game is a non-Steam shortcut. Check the version yourself in those cases.
 
-## 게임별 설치 조건
+## Install a mod
 
-- [지원 게임 목록](docs/SUPPORTED_GAMES.md)에 지원 버전, 선택한 프리셋과 설치 조건을 정리했습니다.
-- 여러 변형이 있는 모드는 정품 및 Steam Deck 성능 우선 프리셋을 기본 선택합니다. 다른 기기·품질용 변형은 복사하지 않습니다.
-- 일부 배포본은 제작자가 정품 호환성 미확인을 안내합니다. 해당 내용은 게임 설정에서도 표시합니다.
-- **Starfield**는 제작자가 필수로 지정한 약 8.9 GB 텍스처 압축 파일을 추가 다운로드합니다. 원본 백업과 압축 해제 공간도 필요합니다.
-- **Need for Speed Heat**는 배포 파일에서 보안 경고가 발생해 신규 설치를 보류했습니다. 기존 적용 기록이 있으면 원상 복구를 사용할 수 있습니다.
-- **Alan Wake 2** 같은 비 Steam 게임은 실제 게임 실행 파일과 영어 이름으로 Steam에 추가하는 것이 좋습니다.
-- 게임 내 그래픽 메뉴 조작, SDWEAK 설치, Proton 버전 변경, 오버클럭은 자동화하지 않습니다. Star Wars Outlaws의 OS·Proton 종속 사전 생성 셰이더 캐시는 제외합니다.
+1. Quit the game. Open its game page and read any instructions. If you see **Choose release**, pick the version you play. Cyberpunk 2077 has separate releases for 2.3 and 2.51, and The Blood of Dawnwalker has releases for 1.1.0 and 1.2.0.
+2. Select **Download and install mod**. For a build mismatch, the dialog lists the game, installed build, supported builds, and version. **No** is selected by default. Choosing **No** or closing the dialog cancels before downloading or writing files. **Yes** allows installation, but the mod may be incompatible.
+3. Follow the progress indicator through download, verification, extraction, backup, and copying. If the mod needs Steam launch options or Proton DLL changes, the plugin applies them. Wait for **Applied** before starting the game.
 
-## 백업과 복구
+For **Download and install mod**, the percentage covers the entire installation. The MiB counter tracks just the download.
 
-교체·제외할 원본 파일은 Decky의 플러그인 설정 폴더 `backups/<appid>/original`에 보관합니다. 설치 기록을 먼저 저장한 뒤 게임 파일을 변경하며, 오류 발생 시 자동 복구를 시도합니다. 새로 추가한 파일과 빈 폴더는 복구할 때 정리합니다.
+### Downloads
 
-시작 옵션과 Proton DLL도 설치 전 상태를 보관합니다. Steam에서 옵션을 다시 읽어 값이 일치한 후에 완료 처리합니다. 활성 계정의 설정을 확인할 수 없다면 Steam에서 해당 게임의 속성을 열고 다시 시도하세요. 시작 옵션 설정 전에 화면이 닫히면 다음 실행에서 이어서 처리합니다. 실패하면 **시작 옵션 설정 다시 시도**를 사용할 수 있습니다.
+- **Download only** saves the archive and leaves game files untouched. Quit the game and choose **Install mod** when ready. The plugin verifies the saved archive again.
+- Download mods for up to three games at once. Expand **Downloads** to see progress, speed, time remaining, and controls for each game. Large files can use up to six parallel connections. Failed parts are retried.
+- Use **Pause** to keep partial files and **Resume** to continue. Active downloads resume when Decky restarts. For a paused download after a restart, select **Download only** for the same release. Confirming **Cancel download** removes that file’s partial data.
 
-복구가 완료되면 해당 작업의 백업과 임시 파일을 정리합니다. 게임 빌드가 바뀌어 이전 버전 파일을 다시 써야 하거나, 다른 모드가 적용 파일을 변경한 경우에는 덮어쓰지 않고 복구를 중단하며 백업을 보존합니다. 현재 빌드에서 원래 파일이 그대로인 경우에는 플러그인이 추가한 미변경 파일만 정리할 수 있습니다. 게임 이동·삭제·백업 손상에 대한 강제 복구는 제공하지 않습니다. 백업은 설치 전 상태이므로 원래 다른 모드가 있었다면 그 상태로 복구됩니다. 플러그인 제거 전에는 먼저 원상 복구하세요.
+### Game-specific requirements
 
-원본을 제외하는 모드도 복구용 백업을 유지하므로, 제작자가 안내한 삭제 용량만큼 저장 공간이 즉시 늘어나지는 않습니다. 다운로드·압축 해제 임시 파일은 설치 후 정리합니다.
+See [supported games and presets](docs/SUPPORTED_GAMES.md) for build numbers and instructions. When a mod includes multiple presets, the install rule favors the official game release and Steam Deck performance settings where available. Check the notes for any compatibility limits reported by the author.
 
-## 배포 출처와 검증
+- **Starfield** needs an additional texture archive of about 8.9 GB. Allow extra space for extraction and backups.
+- **Need for Speed Heat** is on hold following a security warning. Existing installations can still be restored.
+- **Star Wars Outlaws** skips the prebuilt shader cache tied to specific SteamOS and Proton versions.
+- You handle in-game graphics settings, SDWEAK installation, Proton version selection, and overclocking separately.
 
-모드 배포 목록은 [Steam Deck Base](https://www.steamdeckbase.org/optimization)를 사용합니다. 사이트 형식 변경이나 연결 실패 시 마지막 캐시 또는 동봉 목록을 사용합니다. GitHub 설치 ZIP에는 ECLIPSE 모드 파일을 포함하지 않으며, 사용자가 설치할 때 원 배포 서버에서 다운로드합니다.
+## Restore
 
-`recipes.json`에는 실제 배포 압축 파일을 검사한 다운로드 주소·SHA-256·프리셋·파일 경로·지원 빌드를 기록합니다. 주소나 파일이 바뀌면 설치 규칙 업데이트가 필요합니다. 해시 일치는 검사한 파일과 동일하다는 의미이며, 제작자 서명 또는 악성 코드 검사 결과는 아닙니다.
+Quit the game and open **Applied → your game → Restore original**. Check the game and release in the dialog, then choose **Restore**. An older installation record may show only the release identifier. **Restore your mods before uninstalling Decky Eclipse.**
 
-HTTPS 인증서와 호스트 이름을 검증합니다. Decky 내장 Python의 CA 경로 문제를 보완하기 위해 SteamOS 인증서 저장소와 동봉된 certifi 공개 CA 묶음을 사용합니다.
+The plugin saves files it replaces or removes under `backups/<appid>/original` in its Decky settings folder. It records the installation before changing game files and attempts to roll back changes if installation fails. Backups preserve the state just before installation, including any previous mods. Files removed by a mod still use space in the backup.
 
-## 개발
+| Situation | What happens next |
+| --- | --- |
+| The panel closed during a file operation | The background task can continue. Reopen Decky Eclipse to check progress and finish pending Steam launch options. |
+| Steam cannot confirm a launch option | Open the game’s Steam properties under the account that installed the mod. Return to the plugin and select **Retry launch setup** if offered. The plugin reads back Steam’s value before confirming the change. |
+| The game updated or another mod changed a file | The plugin keeps the backup if restoration would overwrite a changed file or put an old original into a new build. It can remove unchanged files it added when no old files need to be copied back. |
+| The game moved or the backup is damaged | Check the original library location and preserve the backup. The plugin does not force a restore. |
 
-Node.js 24, Python 3.11 이상이 필요합니다.
+After a successful restore, the plugin removes its added files, empty folders, and the backup for that installation. It restores any launch options and Proton DLLs it changed.
+
+## Where mods come from
+
+**Refresh** reads the [Steam Deck Base catalog](https://www.steamdeckbase.org/optimization) and the [verified install rules](https://github.com/sunim87/decky-proton-fsr/blob/main/eclipse_mod/recipes.json) maintained in Decky Proton FSR. The standalone plugin works on its own. New verified rules can be used without reinstalling it.
+
+If only one source responds, the plugin keeps that update and retries on the next open. It uses the last available data or the bundled files when offline. A changed release must match a verified rule before installation.
+
+The ZIP contains the plugin. Mod archives come directly from the distribution server when requested. Each rule specifies the URL, SHA-256, preset, file paths, and supported builds. A matching checksum confirms that the bytes match the reviewed archive. It does not establish authorship or guarantee malware safety. HTTPS checks use SteamOS certificates and a bundled certifi CA bundle.
+
+## Build and verify
+
+Use Node.js 24 and Python 3.11 or newer.
 
 ```sh
 npm ci
@@ -97,24 +106,16 @@ python scripts/verify_archives.py --synthetic
 python scripts/package.py
 ```
 
-설치 ZIP과 SHA-256 파일은 프로젝트 폴더의 상위 디렉터리에 생성됩니다. Linux x86-64용 7-Zip 실행 파일과 라이선스를 동봉하며, SteamOS 루트 파일 시스템 변경이나 sudo는 필요하지 않습니다.
+The ZIP and SHA-256 file are written to the parent directory. The package includes 7-Zip for Linux x86-64. Mod installation runs without sudo or changes to the SteamOS root filesystem. GitHub Actions tests and builds the plugin. A version tag triggers the release workflow. See the [maintenance guide](docs/MAINTAINING.md) for release and archive checks.
 
-GitHub Actions는 소스·화면 테스트와 빌드를 수행합니다. `v0.2.13`과 같은 버전 태그를 푸시하면 같은 검사를 거쳐 설치 ZIP과 체크섬을 GitHub Release에 게시합니다.
+### What we tested
 
-배포 자료 갱신과 실제 압축 파일 검사 방법은 [유지보수 안내](docs/MAINTAINING.md)를 참고하세요.
+- **Steam Deck, v0.2.13** — Switched between all five languages, reopened the panel, refreshed the catalog, and downloaded, installed, and restored the Black Myth: Wukong mod. The restored executable matched the original SHA-256 and permissions. The added patch was removed.
+- **Local checks, v0.2.13** — Checked all five languages at widths of 260, 280, 320, and 360 px. Used synthetic files for all 62 install and restore paths. Also verified actual archives for Alan Wake 2, REANIMAL, Cyberpunk 2077 (`cyberpunk-2077-2`), Star Wars Zero Company, and Mafia: The Old Country in temporary game folders.
+- **Earlier checks** — v0.2.12 verified the Borderlands 4 v1.11 archive and restored its graphics patch. The [v0.2.8 validation record](docs/archive-validation.json) distinguishes archive checks from simulated file tests.
 
-## 검증 범위
+These checks cover file operations and UI behavior. They do not establish game compatibility or performance.
 
-v0.2.13은 로컬 Chrome에서 5개 언어로 게임 목록, 설치·복구 화면과 다운로드 표시를 260·280·320·360px 너비에서 확인했습니다. Windows 임시 게임 폴더에서 62개 배포본의 설치·복구 경로를 모의 검사했습니다.
+## License and credits
 
-로컬에 보관된 앨런 웨이크 2, 리애니멀, 사이버펑크 2077(`cyberpunk-2077-2`), 스타워즈 제로 컴퍼니, 마피아 올드 컨트리의 실제 압축 파일 5개는 설치 규칙에 저장된 SHA-256과 대조한 뒤 압축 해제와 설치, 원상 복구까지 확인했습니다.
-
-v0.2.12에서는 보더랜드 4 v1.11의 실제 배포 파일을 받아 SHA-256을 확인한 뒤 그래픽 패치 한 개를 설치하고 원상 복구했습니다.
-
-[v0.2.8 검사 기록](docs/archive-validation.json)에서 실제 압축 파일 검사와 모의 경로 검사를 구분했습니다. 테스트에는 격리된 게임 폴더를 사용하고 Steam 시작 옵션 저장 응답은 모의 처리합니다. 게임 실행과 성능 검증은 별도입니다.
-
-## 라이선스
-
-플러그인 소스는 [MIT](LICENSE)입니다. ECLIPSE 모드의 권리는 원제작자에게 있습니다. 동봉된 7-Zip과 certifi 인증서의 라이선스·출처는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), `bin/License.txt`, `certs/LICENSE.certifi`를 확인하세요.
-
-이 프로젝트는 ECLIPSE 또는 Steam Deck Base의 공식 플러그인이 아닙니다.
+Decky Eclipse is an independent [MIT-licensed](LICENSE) plugin. It is unaffiliated with ECLIPSE and Steam Deck Base. Mod authors retain the rights to their work. See [third-party notices](THIRD_PARTY_NOTICES.md), [7-Zip licensing](bin/License.txt), and the [certifi license](certs/LICENSE.certifi).
