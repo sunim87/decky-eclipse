@@ -18,38 +18,46 @@ from transfer import Cancelled
 
 def merge_launch(current, spec):
     value = current
+    if '%command%' not in value:
+        # Steam's argument-only form becomes explicit when adding environment variables.
+        value = value.strip()
+        env_prefix = re.match(r'^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\x27[^\x27]*\x27|\S*)\s*)*', value).group(0)
+        value = ' '.join(filter(None, (env_prefix.rstrip(), '%command%', value[len(env_prefix):].strip())))
+    value, arguments = value.split('%command%', 1)
+    # Keep quoted values and escaped spaces intact, including in wrapper arguments.
+    words = re.compile(r'''(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+''')
     for name, wanted in spec.get('env', {}).items():
-        pattern = re.compile(r'(?<!\S)' + re.escape(name) + r'=(?:"([^"]*)"|\x27([^\x27]*)\x27|(\S*))(?=\s|$)')
-        matches = list(pattern.finditer(value))
+        matches = [m for m in words.finditer(value) if m[0].startswith(name + '=')]
         if name == 'WINEDLLOVERRIDES' and matches:
             # Shell assignments take effect in order. Preserve unrelated overrides
             # from the effective (last) assignment.
-            old = next((v for v in matches[-1].groups() if v is not None), '')
-            required = set(wanted.split('=')[0].lower().split(','))
+            old = matches[-1][0].split('=', 1)[1]
+            if len(old) >= 2 and old[0] in ('"', "'") and old[0] == old[-1]:
+                old = old[1:-1]
+            required = {n for group in wanted.lower().split(';') for n in group.split('=', 1)[0].split(',')}
             keep = []
             for group in old.split(';'):
                 if '=' not in group:
                     continue
                 names, setting = group.split('=',1)
-                names = ','.join(n for n in names.split(',') if n.lower() not in required)
+                names = ','.join(n for n in names.split(',') if n.strip().lower() not in required)
                 if names:
                     keep.append(names + '=' + setting)
             wanted = ';'.join(keep + [wanted])
         assignment = name + '="' + wanted + '"'
         if matches:
+            start, end = matches[-1].span()
+            value = value[:start] + assignment + value[end:]
             for duplicate in reversed(matches[:-1]):
                 value = value[:duplicate.start()] + value[duplicate.end():].lstrip()
-            value = pattern.sub(lambda _: assignment, value, count=1)
         else:
             value = assignment + ' ' + value
-    if '%command%' not in value:
-        # Steam's default argument-only form becomes explicit when environment variables are added.
-        value = value.strip()
-        env_prefix = re.match(r'^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\x27[^\x27]*\x27|\S*)\s*)*', value).group(0)
-        value = ' '.join(filter(None, (env_prefix.rstrip(), '%command%', value[len(env_prefix):].strip())))
+    value += '%command%' + arguments
     args = spec.get('args', '')
-    if args and args not in value:
-        value = value.rstrip() + ' ' + args
+    if args:
+        existing, needed = words.findall(arguments), args.split()
+        if not any(existing[i:i + len(needed)] == needed for i in range(len(existing))):
+            value = value.rstrip() + ' ' + args
     return value.strip()
 
 
@@ -547,6 +555,11 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
         if type(count) is not int or not 0 <= count <= len(entries) or state.get('phase') != 'restoring':
             raise ValueError('자동 복구 기록을 확인하세요. 백업을 보존했습니다.')
         entries = entries[:count]
+        rollback = True
+    elif state.get('phase') == 'applying':
+        # An abrupt shutdown left no commit boundary and never queued a Steam write.
+        # Inspect the full plan and preserve the file-only rollback across retries.
+        state['rollback_count'] = len(entries)
         rollback = True
     for entry in entries:
         target=target_path(roots[entry.get('scope','game')],entry['path'],entry.get('scope','game'))

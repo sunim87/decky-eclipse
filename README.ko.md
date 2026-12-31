@@ -4,7 +4,7 @@
 
 **스팀덱 빠른 설정 메뉴**에서 ECLIPSE 최적화 모드를 설치하세요. Decky Eclipse가 설치된 게임을 찾아 Steam 빌드를 비교하고, 모드가 변경할 파일을 백업합니다. 같은 게임 화면에서 파일과 시작 옵션을 설치 전 상태로 되돌릴 수 있습니다.
 
-**[v0.2.13 설치 ZIP 다운로드](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.13/Decky-Eclipse-v0.2.13.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.13/Decky-Eclipse-v0.2.13.zip.sha256) · [릴리스 설명](https://github.com/sunim87/decky-eclipse/releases/tag/v0.2.13)
+**[v0.2.14 설치 ZIP 다운로드](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.14/Decky-Eclipse-v0.2.14.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.14/Decky-Eclipse-v0.2.14.zip.sha256) · [릴리스 설명](https://github.com/sunim87/decky-eclipse/releases/tag/v0.2.14)
 
 [지원 게임 60개 · 배포본 62개](docs/SUPPORTED_GAMES.ko.md) · [설치](#설치와-업데이트) · [언어](#표시-언어) · [다운로드](#다운로드) · [원상 복구](#원상-복구) · [변경 내역](CHANGELOG.ko.md)
 
@@ -18,11 +18,14 @@
 
 ## 설치와 업데이트
 
-1. SteamOS 기기에 [Decky Loader](https://decky.xyz/)를 설치하세요. 위의 **Decky-Eclipse-v0.2.13.zip**을 내려받아 압축을 풀지 않고 보관하세요. GitHub의 **Source code**는 개발용 소스입니다.
-2. Decky 설정에서 **일반 → 개발자 모드**를 켠 뒤 **개발자 → ZIP 파일에서 플러그인 설치**를 열고 받은 ZIP을 선택하세요. 업데이트할 때는 기존 플러그인 설정과 백업을 유지하세요.
-3. **…** 버튼을 눌러 **Decky → Decky Eclipse**를 여세요. 업데이트 후 처음 열면 최신 배포 목록과 설치 규칙을 확인합니다. 이후에는 **새로고침**을 누르면 됩니다.
-
 **Decky Proton FSR 통합본에서 옮기는 경우** 통합본의 이클립스 탭에서 적용한 모드를 먼저 원상 복구하세요. 독립형을 설치하면 통합본의 이클립스 탭이 잠깁니다. 통합본에 해당 게임의 복구 기록이 남아 있으면 독립형에서 중복 설치를 차단합니다.
+
+SteamOS 기기에 [Decky Loader](https://decky.xyz/)를 설치하세요. 업데이트할 때는 기존 설정과 백업을 유지하세요.
+
+- **[DeckyHub](https://deckyhub.com/guide.html#discover)** — **Discover**에서 **Decky Eclipse**를 검색하세요. **Mod Managers** 카테고리에서 제작자가 **sunim87**인지 확인하고 **설치**를 누르세요. 이후에는 **Updates**에서 업데이트할 수 있습니다.
+- **ZIP 직접 설치** — 위의 **Decky-Eclipse-v0.2.14.zip**을 내려받아 압축을 풀지 않고 보관하세요. Decky 설정에서 **일반 → 개발자 모드**를 켜고 **개발자 → ZIP 파일에서 플러그인 설치**에서 받은 ZIP을 선택하세요. GitHub의 **Source code**는 개발용 소스입니다.
+
+**…** 버튼을 눌러 **Decky → Decky Eclipse**를 여세요. 업데이트 후 처음 열면 최신 모드 배포 목록과 설치 규칙을 확인합니다. 이후에는 **새로고침**을 누르면 됩니다.
 
 ## 표시 언어
 

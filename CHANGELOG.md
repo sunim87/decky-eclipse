@@ -2,6 +2,17 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## v0.2.14 — 2026-12-31
+
+- Fixed dialogs closing immediately in Quick Access when confirming a build mismatch, restoring a game, cancelling a download or choosing a language.
+- Restoring an interrupted installation now leaves Steam launch options alone if the plugin stopped before requesting a change.
+- Fixed handling of quoted text, similar-looking game arguments and multiple DLL overrides when adding required launch options.
+- Resuming downloads now frees space left by interrupted file assembly and keeps completed chunks. A damaged resume record no longer blocks other downloads.
+- Each game page now shows only its own results and errors. **Download only** waits for the catalog refresh to finish.
+- Updates now use the installed plugin version to identify cached data. Invalid install rules no longer prevent recovery from an existing backup.
+- Updated the bundled catalog and install rule for the December 29 revision of **Borderlands 4 v1.11**. You can also get this rule through **Refresh** on v0.2.13.
+- Added DeckyHub installation instructions and checks for missing files, incorrect plugin details and missing licenses in release packages.
+
 ## v0.2.13 — 2026-12-30
 
 - Added support for Korean, English, Japanese, Simplified Chinese, and Traditional Chinese. The default is **Steam (Auto)**. Use **Language** at the top of the game list to switch immediately. The plugin remembers your choice.

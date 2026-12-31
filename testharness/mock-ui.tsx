@@ -7,8 +7,9 @@ export const TextField = ({bShowClearAction, ...props}: any) => <input {...props
 import { createRoot } from 'react-dom/client';
 export const ConfirmModal = ({strTitle,strDescription,children,strOKButtonText,strCancelButtonText,onOK,onCancel}:any) =>
   <div role="dialog"><h2>{strTitle}</h2>{strDescription}{children}<button onClick={onOK}>{strOKButtonText}</button><button onClick={onCancel}>{strCancelButtonText}</button></div>;
-export const showModal = (content:any) => {
-  const element=document.createElement('div');document.body.append(element);
+export const showModal = (content:any, parent:Window, props:{bNeverPopOut?:boolean}) => {
+  if (!parent || parent===window || !props?.bNeverPopOut) throw Error('Dialog must stay in Quick Access');
+  const element=parent.document.createElement('div');parent.document.body.append(element);
   const root=createRoot(element);root.render(content);
   let done!: () => void;
   const ClosedPromise = new Promise<void>(resolve => {done=resolve});

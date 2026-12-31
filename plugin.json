@@ -4,7 +4,7 @@
   "flags": [],
   "api_version": 1,
   "publish": {
-    "tags": ["eclipse", "optimization", "mods"],
-    "description": "ECLIPSE 최적화 모드를 게임별로 다운로드하고 적용·복구합니다."
+    "tags": ["eclipse", "mods", "mod-manager", "optimization", "performance", "backup", "restore"],
+    "description": "Check game builds, install ECLIPSE optimization mods and restore original files and launch options. Available in five languages."
   }
 }

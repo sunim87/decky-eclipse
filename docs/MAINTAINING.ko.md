@@ -30,7 +30,8 @@ Node.js 24, npm, Python 3.11 이상을 준비한 뒤 저장소 루트에서 [REA
 
 1. `package.json`과 `package-lock.json`의 버전을 동일하게 변경합니다.
 2. [CHANGELOG.md](../CHANGELOG.md)와 [CHANGELOG.ko.md](../CHANGELOG.ko.md)에 `## v0.2.13`처럼 같은 버전의 제목을 추가하고 지원 게임 목록도 두 언어로 갱신합니다. `python scripts/release_notes.py v0.2.13`에서 버전을 새 태그로 바꿔 실행하고 영어와 한국어 릴리스 노트를 미리 확인합니다.
-3. 검사 후 변경 사항을 커밋하고 버전에 맞는 태그를 푸시합니다.
-4. **Release** 워크플로가 검사와 빌드를 거쳐 설치 ZIP, SHA-256 체크섬, 영어와 한국어 릴리스 노트를 게시합니다. [워크플로 실행 결과](https://github.com/sunim87/decky-eclipse/actions)와 [게시된 릴리스](https://github.com/sunim87/decky-eclipse/releases)를 확인하세요.
+3. `plugin.json`의 소개와 검색 태그가 최신 기능을 반영하는지 확인합니다. 검사 후 변경 사항을 커밋하고 버전에 맞는 태그를 푸시합니다.
+4. **Release** 워크플로는 빌드한 ZIP에 [DeckyHub 공식 검사](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md#check-a-release)를 실행하고 SHA-256 체크섬을 확인한 뒤 GitHub 빌드 증명을 생성합니다. 설치 ZIP 한 개와 체크섬, 영어와 한국어 릴리스 노트를 게시합니다. 마지막 단계에서는 수동으로 게시한 릴리스를 포함해 공개된 배포 파일을 검사합니다.
+5. [워크플로 실행 결과](https://github.com/sunim87/decky-eclipse/actions)와 [게시된 릴리스](https://github.com/sunim87/decky-eclipse/releases)를 확인하세요. 워크플로에서 만든 ZIP은 `gh attestation verify <파일명.zip> --repo sunim87/decky-eclipse`에 내려받은 파일명을 넣어 빌드 출처를 검증할 수 있습니다. DeckyHub에 표시되는 소개나 아이콘은 [등록 정보 수정](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md#getting-listed-and-fixing-your-listing)을 별도로 요청해야 합니다.
 
 외부 실행 파일이나 CA 인증서 묶음을 교체할 때는 [출처와 라이선스](../THIRD_PARTY_NOTICES.ko.md)도 갱신합니다. ECLIPSE 모드 파일은 Git 저장소와 릴리스 ZIP에서 제외합니다.

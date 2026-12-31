@@ -87,7 +87,13 @@ const refreshed:boolean[]=[];
 };
 (globalThis as any).g_AccountID = 123;
 globalThis.requestAnimationFrame = callback => window.setTimeout(()=>callback(0), 0);
-window.HTMLElement.prototype.scrollIntoView = () => {};
+// Decky runs in the main window, but the Quick Access panel owns a separate document.
+const quickAccess = window.document.createElement('iframe');
+window.document.body.append(quickAccess);
+const document = quickAccess.contentDocument!;
+const panelWindow = document.defaultView!;
+assert.notEqual(panelWindow,window);
+panelWindow.HTMLElement.prototype.scrollIntoView = () => {};
 const host = document.createElement('div');
 document.body.append(host);
 const root = createRoot(host);
@@ -149,8 +155,8 @@ assert.ok(host.textContent?.includes('Mismatch Game'));
 await click('전체 6');
 const search = async (text:string) => act(async () => {
   const input = host.querySelector('input')!;
-  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, text);
-  input.dispatchEvent(new window.Event('input', {bubbles:true}));
+  Object.getOwnPropertyDescriptor(panelWindow.HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+  input.dispatchEvent(new panelWindow.Event('input', {bubbles:true}));
   await tick();
 });
 await search('Ｍｕｌｔｉ™-Ｇａｍｅ');
@@ -341,6 +347,7 @@ await click('설치된 게임 목록');
 await click('Unsupported Game');
 assert.equal(host.querySelector('.eclipseInstall,.eclipseDownload'),null);
 assert.equal(host.querySelector('[role=progressbar]'), null); // Other games do not inherit stale work.
+assert.doesNotMatch(host.textContent!, /작업이 완료되었습니다/);
 await click('설치된 게임 목록'); await click('Pending Game');
 assert.ok(host.textContent?.includes('검증 대기'));
 assert.equal([...host.querySelectorAll('span')].find(s => s.textContent === '검증 대기')?.style.color,'rgb(255, 180, 84)');
@@ -461,6 +468,12 @@ await click('모드 다운로드 및 설치');
 assert.equal(button('시작 옵션 설정 다시 시도').disabled,false);
 assert.equal(button('원상 복구').disabled,false);
 assert.ok(host.textContent?.includes('설정에 실패'));
+await click('설치된 게임 목록');
+await click('Multi Game');
+assert.doesNotMatch(host.textContent!, /설정에 실패/);
+await click('설치된 게임 목록');
+await click('Supported Game');
+assert.match(host.textContent!, /설정에 실패/);
 steam.Apps=originalApps;
 await click('시작 옵션 설정 다시 시도');
 assert.equal(pendingTask,null);
@@ -527,6 +540,18 @@ assert.equal(catalogUpdates,1);
 assert.equal(pendingReads,2);
 await act(async()=>transient.unmount());
 backend.launch_task=readPending;
+
+// The list is still browsable during a refresh, but its releases may be obsolete.
+let finishRefresh!: () => void;
+backend.catalog=async (refresh:boolean)=>refresh
+  ? new Promise(resolve=>{finishRefresh=()=>resolve({});}) : {needs_refresh:true};
+const refreshing=createRoot(host);
+await act(async()=>{refreshing.render(<Content/>);await tick();});
+await click('Multi Game');
+assert.equal(button('다운로드만 하기').disabled,true);
+await act(async()=>{finishRefresh();await tick();});
+assert.equal(button('다운로드만 하기').disabled,false);
+await act(async()=>refreshing.unmount());
 
 // Initial status may be hashing a large cache. Do not hide the library or start a write.
 let firstStatus!: () => void;

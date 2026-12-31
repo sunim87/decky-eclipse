@@ -4,7 +4,7 @@
 
 Install ECLIPSE optimization mods from the **Steam Deck Quick Access menu**. Decky Eclipse finds your installed games, compares Steam builds, and backs up the files a mod changes. You can restore the previous files and launch options from the same game page.
 
-**[Download v0.2.13 for Decky](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.13/Decky-Eclipse-v0.2.13.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.13/Decky-Eclipse-v0.2.13.zip.sha256) · [Release notes](https://github.com/sunim87/decky-eclipse/releases/tag/v0.2.13)
+**[Download v0.2.14 for Decky](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.14/Decky-Eclipse-v0.2.14.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-eclipse/releases/download/v0.2.14/Decky-Eclipse-v0.2.14.zip.sha256) · [Release notes](https://github.com/sunim87/decky-eclipse/releases/tag/v0.2.14)
 
 [60 games · 62 mod releases](docs/SUPPORTED_GAMES.md) · [Install](#install-or-update) · [Language](#language) · [Downloads](#downloads) · [Restore](#restore) · [Changelog](CHANGELOG.md)
 
@@ -18,11 +18,14 @@ These screenshots show v0.2.13 with sample games in a simulated Steam and Decky 
 
 ## Install or update
 
-1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Eclipse-v0.2.13.zip** above and leave it zipped. GitHub’s **Source code** archives are for developers.
-2. Open Decky settings. Turn on **General → Developer Mode**, then go to **Developer → Install Plugin from ZIP File** and select the ZIP. Keep your existing plugin settings and backups when updating.
-3. Press **…** and open **Decky → Decky Eclipse**. The first time you open the panel after an update, the plugin checks for new releases and install rules. Select **Refresh** to check again at any time.
-
 **Switching from Decky Proton FSR?** Restore any mods you applied through its Eclipse tab before installing the standalone plugin. The tab locks while Decky Eclipse is installed. If a game still has a backup record in the integrated plugin, Decky Eclipse blocks a second installation for that game.
+
+Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Keep your existing settings and backups when updating.
+
+- **[DeckyHub](https://deckyhub.com/guide.html#discover)** — In **Discover**, search for **Decky Eclipse** by **sunim87** under **Mod Managers** and select **Install**. Use **Updates** for later versions.
+- **Manual ZIP** — Download **Decky-Eclipse-v0.2.14.zip** above and leave it zipped. In Decky settings, enable **General → Developer Mode**, then choose **Developer → Install Plugin from ZIP File** and select the ZIP. GitHub’s **Source code** archives are for developers.
+
+Press **…** and open **Decky → Decky Eclipse**. The first time you open the panel after an update, it checks for new mod releases and install rules. Select **Refresh** to check again at any time.
 
 ## Language
 

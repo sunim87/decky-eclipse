@@ -37,14 +37,14 @@
     "anchor_dirs": [
       "OakGame/Content/Paks"
     ],
-    "unpacked_size": 48121,
+    "unpacked_size": 48156,
     "version": "1.11. Build - 26007962",
     "notes": [
       "제작자는 해상도 스케일링에 TSR 사용을 권장합니다."
     ],
-    "sha256": "0fed194116f4f4690e43b97d668ab331d5555790c5b870fa84f975123b10e4e0",
-    "size": 22858443,
-    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Borderlands_4_v1.11_Graphics_Opt_Mod_27.12.2026.rar"
+    "sha256": "7412a7bb9af6c9ff35eef01f81a9140fb34cf2d34e80aa341ba042f3aa707edb",
+    "size": 22858483,
+    "url": "https://file.steamdeckbase.org/Eclipse_Mods/Borderlands_4_v1.11_Graphics_Opt_Mod_29.12.2026.rar"
   },
   "hogwarts-legacy": {
     "appid": "990080",

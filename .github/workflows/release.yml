@@ -3,17 +3,20 @@ name: Release
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 jobs:
-  publish:
+  build:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -29,14 +32,67 @@ jobs:
       - run: python scripts/verify_archives.py --synthetic
       - run: npm run test:ui
       - run: npm run build
-      - run: python scripts/package.py
+      - name: Prepare release files
+        run: |
+          python scripts/package.py
+          mkdir artifacts
+          cp "../Decky-Eclipse-$GITHUB_REF_NAME.zip"{,.sha256} artifacts/
+          python scripts/release_notes.py "$GITHUB_REF_NAME" > artifacts/release-notes.md
+      - &registry
+        name: Get the DeckyHub release checker
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mazillka/deckyhub-registry
+          ref: 08e0b6bc598939e224911ec4796eca51ed847cc1
+          path: .deckyhub
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Check the installation ZIP before publishing
+        run: python .deckyhub/scripts/check_release.py "artifacts/Decky-Eclipse-$GITHUB_REF_NAME.zip" --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-files
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-files
+      - run: sha256sum --check "Decky-Eclipse-$GITHUB_REF_NAME.zip.sha256"
+      - name: Attest the installation ZIP
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: Decky-Eclipse-${{ github.ref_name }}.zip
+          create-storage-record: false
       - name: Publish ZIP and checksum
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          python scripts/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
           gh release create "$GITHUB_REF_NAME" \
-            "../Decky-Eclipse-$GITHUB_REF_NAME.zip" \
-            "../Decky-Eclipse-$GITHUB_REF_NAME.zip.sha256" \
+            "Decky-Eclipse-$GITHUB_REF_NAME.zip" \
+            "Decky-Eclipse-$GITHUB_REF_NAME.zip.sha256" \
             --verify-tag --title "Decky Eclipse $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
+            --notes-file release-notes.md
+
+  deckyhub:
+    # Releases created with GITHUB_TOKEN do not trigger a second workflow run.
+    needs: publish
+    if: ${{ !cancelled() && (github.event_name == 'release' || needs.publish.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *registry
+      - name: Check the published release and its ZIP
+        run: python3 .deckyhub/scripts/check_release.py "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

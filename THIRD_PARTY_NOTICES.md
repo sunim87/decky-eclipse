@@ -4,6 +4,8 @@
 
 [Decky Eclipse user guide](README.md)
 
+The [MIT License](LICENSE) covers the original Decky Eclipse plugin code. The components and mods listed below have their own terms.
+
 ## 7-Zip 26.05
 
 Copyright (C) 1999-2026 Igor Pavlov.

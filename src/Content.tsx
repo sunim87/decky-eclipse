@@ -83,7 +83,7 @@ function sizeLabel(bytes: number) {
 
 // Repeated A presses must not stack confirmation windows. A modal can outlive
 // the transfer token or game version it was opened for.
-function useConfirmation(subject: Game | string | null) {
+function useConfirmation(subject: Game | string | null, host: {current: HTMLElement | null}) {
   const pending=useRef<ReturnType<typeof showModal>|null>(null);
   useLayoutEffect(()=>()=>{
     const previous=pending.current;
@@ -98,7 +98,10 @@ function useConfirmation(subject: Game | string | null) {
       modal.Close();
       if (accepted) accept();
     };
-    const modal=showModal(render(()=>decide(true),()=>decide(false)));
+    // Opening on the main Steam window can unmount Quick Access and dismiss the dialog.
+    const parent=host.current?.ownerDocument.defaultView;
+    if (!parent) return;
+    const modal=showModal(render(()=>decide(true),()=>decide(false)),parent,{bNeverPopOut:true});
     pending.current=modal;
     void modal.ClosedPromise?.then(()=>{if(pending.current===modal) pending.current=null;});
   };
@@ -106,7 +109,8 @@ function useConfirmation(subject: Game | string | null) {
 
 function LanguagePicker() {
   const [failed, setFailed] = useState(false);
-  const ask = useConfirmation("language");
+  const button = useRef<HTMLDivElement>(null);
+  const ask = useConfirmation("language",button);
   const current = selectedLanguage();
   const options = { auto: t("Steam 자동") + " · " + languages[systemLanguage()], ...languages };
   function open() {
@@ -115,7 +119,7 @@ function LanguagePicker() {
       onOK={close} onCancel={close}>
       <div className="eclipse-qam">
         <style>{css}</style>
-        <Focusable className="stack" flow-children="vertical">
+        <Focusable className="stack" flow-children="vertical" style={{gap:4}}>
           {(Object.keys(options) as Preference[]).map(key =>
             <DialogButton key={key} className={key === current ? "b active" : "b"}
               aria-pressed={key === current} onClick={() => { choice = key; ok(); }}>
@@ -130,7 +134,7 @@ function LanguagePicker() {
     });
   }
   return <>
-    <DialogButton className="b eclipseLanguage" aria-haspopup="dialog" onClick={open}>
+    <DialogButton ref={button} className="b eclipseLanguage" aria-haspopup="dialog" onClick={open}>
       <Icon name="globe" size={16}/><span className="grow">{t("언어")}</span>
       <span translate="no">{options[current]}</span><Icon name="right" size={14}/>
     </DialogButton>
@@ -158,7 +162,8 @@ function WorkProgress({ progress, compactTitle, game, stale, downloadOnly = fals
   const [sending, setSending] = useState(false);
   const controlRequest = useRef(0);
   const pendingControl = useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
-  const confirmCancel=useConfirmation(!stale && !progress.cancelling && progress.phase==='download' ? progress.token ?? null : null);
+  const controls=useRef<HTMLDivElement>(null);
+  const confirmCancel=useConfirmation(!stale && !progress.cancelling && progress.phase==='download' ? progress.token ?? null : null,controls);
   useEffect(()=>{
     // A status poll can confirm a pause/resume before the RPC replies.
     ++controlRequest.current;
@@ -246,7 +251,7 @@ function WorkProgress({ progress, compactTitle, game, stale, downloadOnly = fals
     <div role="status" aria-live="polite" style={{ overflowWrap: 'anywhere', color: tone === MINT ? undefined : tone }}>
       {message}
     </div>
-    {progress.phase==="download" && progress.token && <div className="stack transferDetails" style={{marginTop:6}}
+    {progress.phase==="download" && progress.token && <div ref={controls} className="stack transferDetails" style={{marginTop:6}}
       data-transfer-appid={progress.appid} data-transfer-token={progress.token}>
       {stale ? null : sending ? <div role="status">{t("처리 중…")}</div> : !message.startsWith(transferStatus) && <div>{transferStatus}</div>}
       {(!!progress.workers || !!progress.retries) && <div className="detail">
@@ -354,7 +359,9 @@ export function Content() {
   const setBusy = (value: boolean) => { inFlight.current = value; setWorking(value); };
   const [stale, setStale] = useState(false);
   const [changing, setChanging] = useState<string|null>(null);
-  const [message, setMessage] = useState('설치된 게임을 불러오는 중…');
+  const [feedback, setFeedback] = useState<{text:string; appid?:string}>({text:'설치된 게임을 불러오는 중…'});
+  const setMessage = (text:string, appid?:string) => setFeedback({text,appid});
+  const message = selectedId && feedback.appid && feedback.appid!==selectedId ? '' : feedback.text;
   const [starting,setStarting] = useState<string|null>(null);
   const opening = useRef<{appid:string;slug:string;previous?:string;release:()=>void}|null>(null);
   const [downloadsExpanded, setDownloadsExpanded] = useState(false);
@@ -464,12 +471,12 @@ export function Content() {
       if (fileBusy(p)) return;
       const pending = g.filter(item => item.launch_pending || (p.phase === 'launch' && p.appid === item.appid));
       if (!pending.length) return;
-      let error: string | undefined;
+      let error: typeof feedback | undefined;
       for (const item of pending) {
         if (!live) break;
         if (needsGameExit(item.appid)) continue;
         try { await syncLaunch(item.appid, !!item.blocked_reason); }
-        catch (e) { error = String(e); }
+        catch (e) { error = {text:String(e), appid:item.appid}; }
       }
       const [updated, state] = await Promise.all([games(), status()]);
       if (live) { setLocal(updated); showStatus(state); }
@@ -495,14 +502,14 @@ export function Content() {
         initialized = true;
         const error = await resume(g, p);
         if (!live) return;
-        if (error) setMessage(error);
+        if (error) setFeedback(error);
         const current = await readWithin(catalog(false), 15000, "이클립스 목록");
         if (!live) return;
         if (current.needs_refresh) {
           if (!error) setMessage('최신 배포 목록과 설치 규칙을 확인하는 중…');
           const c = await refreshCatalog();
           const updated = await games();
-          if (live) { setLocal(updated); setMessage(error || c.error || ''); }
+          if (live) { setLocal(updated); if (!error) setMessage(c.error || ''); }
         } else if (!error && current.error) setMessage(current.error);
       } catch (e) { if (live) setMessage(String(e)); }
       finally {
@@ -572,7 +579,7 @@ export function Content() {
             if (hasLaunch(p, g)) {
               setUnavailable(null);
               const error = await resume(g, p);
-              if (live && error) setMessage(error);
+              if (live && error) setFeedback(error);
             } else if (p.phase === 'launch') setUnavailable(p.appid);
           } catch (e) {
             hadActiveWork.current = true;
@@ -659,7 +666,7 @@ export function Content() {
   const run = async (game: Game, action?: (sent:()=>void) => Promise<Result>, restoring = false) => {
     if (inFlight.current || busy) return;
     if (owner!==account()) { setMessage("Steam 계정이 변경되었습니다."); return; }
-    setBusy(true); setChanging(game.appid); setMessage('작업을 시작합니다…');
+    setBusy(true); setChanging(game.appid); setMessage('작업을 시작합니다…', game.appid);
     statusRevision.current++;
     const caller=account();
     try {
@@ -693,15 +700,15 @@ export function Content() {
       // File operations are never resent. Only a pending launch transaction
       // needs the same account- and task-checked follow-up as a normal reply.
       if ("phase" in result && result.phase!=="launch") {
-        setMessage(result.message);
+        setMessage(result.message, game.appid);
       } else if ("ok" in result && !result.ok) {
-        setMessage(result.error || '작업에 실패했습니다.');
+        setMessage(result.error || '작업에 실패했습니다.', game.appid);
       } else {
         if (restoring && needsGameExit(game.appid)) throw Error("게임 종료 후 복구 가능");
         await syncLaunch(game.appid, restoring || !!game.blocked_reason);
-        setMessage('작업이 완료되었습니다.');
+        setMessage('작업이 완료되었습니다.', game.appid);
       }
-    } catch (e) { setMessage(String(e)); }
+    } catch (e) { setMessage(String(e), game.appid); }
     finally {
       statusRevision.current++;
       // The file transaction can finish before the first poll, even if Steam options fail.
@@ -750,9 +757,11 @@ export function Content() {
       </span>
     </span>;
   }
+  // Catalog refresh can replace a release while download polling is suspended.
+  const downloadBlocked = !!starting || !progress || stale || full || (working && !foreground.current);
   const startDownload = async (g:Game) => {
     if (!g.mod_slug || !g.can_install || g.installed || g.blocked_reason || opening.current ||
-        foreground.current?.game.appid===g.appid || starting || gameBusy || !progress || stale || full) return;
+        foreground.current?.game.appid===g.appid || gameBusy || downloadBlocked) return;
     // Never replay the write. An acknowledgement can come from status()
     // before the start RPC, or the RPC may be lost altogether.
     let release!:()=>void;
@@ -766,14 +775,14 @@ export function Content() {
     try {
       const result=await Promise.race([downloadOnly(g.mod_slug,g.appid),observed]);
       if (opening.current!==request) return;
-      if (result && !result.ok) setMessage(result.error || "다운로드를 시작하지 못했습니다.");
+      if (result && !result.ok) setMessage(result.error || "다운로드를 시작하지 못했습니다.",g.appid);
       const revision = statusRevision.current;
       const latest = await status();
       if (opening.current!==request) return;
       if (revision === statusRevision.current && !inFlight.current) showStatus(latest);
-      if (!result && opening.current===request) setMessage("연결을 확인하고 다시 시도하세요.");
+      if (!result && opening.current===request) setMessage("연결을 확인하고 다시 시도하세요.",g.appid);
     } catch (e) {
-      if (opening.current===request) setMessage(String(e));
+      if (opening.current===request) setMessage(String(e),g.appid);
     } finally {
       clearTimeout(timer);
       if (opening.current===request) { opening.current=null; setStarting(null); }
@@ -787,8 +796,8 @@ export function Content() {
   const progressTitle = progressGame?.name;
   const visibleDownloads = folded ? [] : transfers.filter(j=>j.phase==="download" && j.token && !j.cancelling &&
     (!selected || j.appid===selected.appid));
-  const confirmInstall=useConfirmation(!busy && !gameBusy && !waitForExit && !starting && (cached || !full) ? selected ?? null : null);
-  const confirmRestore=useConfirmation(!busy && !gameBusy && !waitForExit && selected?.installed && owner===currentOwner ? selected : null);
+  const confirmInstall=useConfirmation(!busy && !gameBusy && !waitForExit && !starting && (cached || !full) ? selected ?? null : null,panel);
+  const confirmRestore=useConfirmation(!busy && !gameBusy && !waitForExit && selected?.installed && owner===currentOwner ? selected : null,panel);
   const requestRestore = (g: Game) => confirmRestore((ok,cancel)=>
     <ConfirmModal strTitle={t("이클립스 복구")} bDestructiveWarning
       strOKButtonText={t("복구 실행")} strCancelButtonText={<span ref={focusCancel}>{t("취소")}</span>} onOK={ok} onCancel={cancel}>
@@ -952,7 +961,7 @@ export function Content() {
             <Icon name="box" />{t(cached ? "모드 설치" : "모드 다운로드 및 설치")}
           </DialogButton>
           {!cached && <>
-            <DialogButton className="b eclipseDownload" disabled={!!starting || !progress || stale || full} onClick={()=>void startDownload(selected)}>
+            <DialogButton className="b eclipseDownload" disabled={downloadBlocked} onClick={()=>void startDownload(selected)}>
               <Icon name="get" />{t("다운로드만 하기")}
             </DialogButton>
             <div className="hint">{t(full ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "파일만 받으면 게임은 그대로 유지됩니다. 최대 3개 게임을 동시에 받을 수 있습니다.")}</div>

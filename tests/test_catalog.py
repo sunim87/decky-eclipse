@@ -82,6 +82,7 @@ class CatalogCoverageTests(unittest.TestCase):
                       {"builds":["0"]}, {"builds":["001"]},
                       {"launch":{"env":{"SteamDeck":"1"}}},
                       {"launch":{"env":{"WINEDLLOVERRIDES":"dxgi"}}},
-                      {"extras":[base.copy()]}):
+                      {"anchor_dirs":[]}, {"extras":[base.copy()]},
+                      {"extras":[dict(base, sha256='a'*64, files=[base['files'][0].upper()])]}):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 validate_recipes({"borderlands-4":dict(base,**patch)})

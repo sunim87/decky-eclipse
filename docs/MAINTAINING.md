@@ -30,7 +30,8 @@ Publish the standalone source and installation ZIP to [sunim87/decky-eclipse](ht
 
 1. Set the same version in `package.json` and `package-lock.json`.
 2. Add matching version headings such as `## v0.2.13` to [CHANGELOG.md](../CHANGELOG.md) and [CHANGELOG.ko.md](../CHANGELOG.ko.md). Update both versions of the supported games list. Preview the English and Korean release notes with `python scripts/release_notes.py v0.2.13`, substituting the new tag.
-3. Run the checks, commit the changes, and push the matching version tag.
-4. The **Release** workflow runs the checks, builds the plugin, and publishes the ZIP, SHA-256 checksum, and release notes in both languages. Check the [workflow run](https://github.com/sunim87/decky-eclipse/actions) and [published release](https://github.com/sunim87/decky-eclipse/releases).
+3. Keep the description and tags in `plugin.json` current. Run the checks, commit the changes, and push the matching version tag.
+4. The **Release** workflow runs [DeckyHub’s official check](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md#check-a-release) on the built ZIP, verifies its SHA-256 checksum and creates a GitHub build attestation. It publishes one installation ZIP, its checksum and bilingual notes. The final job checks the published assets, including releases published manually.
+5. Check the [workflow run](https://github.com/sunim87/decky-eclipse/actions) and [published release](https://github.com/sunim87/decky-eclipse/releases). To verify a workflow-built ZIP, run `gh attestation verify <file.zip> --repo sunim87/decky-eclipse` with the downloaded file. Changes to DeckyHub’s catalog description or icon require a separate [registry update](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md#getting-listed-and-fixing-your-listing).
 
 When replacing an external executable or the CA certificate bundle, update the [source and license information](../THIRD_PARTY_NOTICES.md). Keep ECLIPSE mod files out of the repository and release ZIP.

@@ -290,6 +290,18 @@ class TransferTests(unittest.TestCase):
             m.downloads.resume()
             request.assert_not_called()
 
+    def test_broken_resume_marker_does_not_skip_other_downloads(self):
+        import json
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        m.recipes = {"demo": dict(self.recipe, appid="1")}
+        key = self.recipe["sha256"]
+        (base/"active-download.json").write_text("[" * 1024)
+        (base/f"job-{key}.json").write_text(json.dumps({"hash":key, "slug":"demo"}))
+        with patch.object(m.downloads, "start", return_value={"ok":True}) as start:
+            m.downloads.resume()
+            start.assert_called_once_with("demo", "1", key)
+
     def wait_jobs(self,m):
         import time
         for _ in range(400):
@@ -522,6 +534,48 @@ class TransferTests(unittest.TestCase):
             self.assertTrue(m.downloads.start("demo", "1")["ok"])
             self.wait_jobs(m)
             self.assertEqual(m.downloads.status()["cached"], ["demo"])
+
+    def test_restart_reclaims_interrupted_assembly_before_checking_space(self):
+        import json
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        m.recipes = {"demo": dict(self.recipe, appid="1")}
+        m.game = lambda appid, slug: {"mod_slug": slug, "can_install": True}
+        job = self.job()
+        job.root.mkdir(parents=True)
+        for i, start in enumerate(range(0, len(self.data), 64)):
+            job.part(i).write_bytes(self.data[start:start+64])
+        stale = job.root / "assembling.tmp"
+        stale.write_bytes(self.data[:100])
+        (base / "active-download.json").write_text(json.dumps({"hash":job.hash}))
+        def usage(_):
+            free = 64*1024**2 + len(self.data) - (stale.stat().st_size if stale.exists() else 0)
+            return SimpleNamespace(free=free)
+        with patch("shutil.disk_usage", side_effect=usage), patch("eclipse.open_url") as request:
+            m.downloads.resume()
+            self.wait_jobs(m)
+            self.assertEqual(m.downloads.status()["cached"], ["demo"])
+            request.assert_not_called()
+
+    def test_resume_leaves_active_assembly_parts_and_unrelated_files_alone(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        m.recipes = {"demo": dict(self.recipe, appid="1")}
+        job = self.job()
+        job.root.mkdir(parents=True)
+        staging = job.root / "assembling.tmp"
+        other = job.root.parent / "other" / "assembling.tmp"
+        other.parent.mkdir()
+        for path in (staging, other, job.part(0)):
+            path.write_bytes(self.data[:17])
+        self.assertTrue(m.downloads.reserve("1", "demo"))
+        m.downloads.resume()
+        self.assertTrue(staging.exists())
+        m.downloads.release()
+        m.downloads.resume()
+        self.assertFalse(staging.exists())
+        self.assertEqual(other.read_bytes(), self.data[:17])
+        self.assertEqual(job.part(0).read_bytes(), self.data[:17])
 
     def test_space_reservation_requires_all_parts_and_keeps_hash_verification(self):
         import eclipse

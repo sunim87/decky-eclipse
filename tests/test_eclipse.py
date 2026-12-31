@@ -89,7 +89,8 @@ class ManagerTests(unittest.TestCase):
         self.root.mkdir(parents=True)
         (self.root / 'game.exe').write_bytes(b'ORIGINAL')
         self.recipe = {'appid': '123', 'builds': ['456'], 'url': 'https://file.steamdeckbase.org/test.rar',
-                       'payload': 'Test', 'files': ['game.exe', 'mods/new.pak'], 'anchors': ['game.exe'], 'sha256': 'test'}
+                       'payload': 'Test', 'files': ['game.exe', 'mods/new.pak'], 'anchors': ['game.exe'],
+                       'version': '1', 'size': 7, 'unpacked_size': 20, 'sha256': hashlib.sha256(b'archive').hexdigest()}
         (self.plugin / 'recipes.json').write_text(json.dumps({'test': self.recipe}))
         (self.plugin / 'catalog.json').write_text(json.dumps([{'slug':'test', 'title':'Test', 'modFileUrl': self.recipe['url']}]))
         (steam / 'appmanifest_123.acf').write_text('"appid" "123" "name" "Test" "installdir" "Test Game" "buildid" "456"')
@@ -121,6 +122,33 @@ class ManagerTests(unittest.TestCase):
         self.assertIsNone(self.manager.game('123')['installed_version'])
         self.assertEqual((self.root / 'game.exe').read_bytes(), b'ORIGINAL')
         self.assertFalse((self.root / 'mods').exists())
+
+    def test_damaged_bundled_rule_cannot_disable_journal_recovery(self):
+        self.assertTrue(self.manager.apply('test', '123')['ok'])
+        (self.plugin / 'recipes.json').write_bytes(b'{"test":{"appid":"123"}}')
+        restarted = eclipse.EclipseManager(self.plugin, self.manager.settings, self.manager.runtime, self.home)
+        game = restarted.game('123')
+        self.assertTrue(game['installed'])
+        self.assertFalse(game['can_install'])
+        self.assertTrue(restarted.restore('123')['ok'])
+        self.assertEqual((self.root / 'game.exe').read_bytes(), b'ORIGINAL')
+
+    def test_package_update_ignores_previous_release_cache(self):
+        def start(version):
+            eclipse.save(self.plugin / 'package.json', {'version': version})
+            return eclipse.EclipseManager(self.plugin, self.manager.settings, self.manager.runtime, self.home)
+
+        m = start('1.0.0')
+        old = {'test': dict(self.recipe, version='cached')}
+        items = json.loads((self.plugin / 'catalog.json').read_bytes())
+        with patch.object(eclipse, 'fetch_json', side_effect=[old, items]):
+            self.assertFalse(m.catalog(True)['needs_refresh'])
+        self.assertEqual(start('1.0.0').recipes['test']['version'], 'cached')
+        upgraded = start('1.0.1')
+        self.assertTrue(upgraded.catalog()['needs_refresh'])
+        self.assertEqual(upgraded.recipes['test']['version'], '1')
+        upgraded.refresh_marker.write_bytes(b'[' * 2000)
+        self.assertTrue(start('1.0.1').catalog()['needs_refresh'])
 
     def test_installed_release_is_distinct_from_current_listing(self):
         self.manager.recipes['test'].update(version='2', builds=['789', '999'])

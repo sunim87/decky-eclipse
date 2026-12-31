@@ -4,6 +4,8 @@
 
 [Decky Eclipse 사용 안내](README.ko.md)
 
+Decky Eclipse에서 직접 개발한 플러그인 코드에는 [MIT 라이선스](LICENSE)가 적용됩니다. 아래 외부 구성 요소와 모드에는 각각의 이용 조건이 적용됩니다.
+
 ## 7-Zip 26.05
 
 Copyright (C) 1999-2026 Igor Pavlov.

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Decky Eclipse">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#183b50"/>
+      <stop offset="1" stop-color="#091523"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2=".9" y2=".9">
+      <stop stop-color="#bdfef1"/>
+      <stop offset=".55" stop-color="#61e4d5"/>
+      <stop offset="1" stop-color="#7fd9f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#sky)"/>
+  <circle cx="128" cy="128" r="86" fill="none" stroke="#7fd9f7" stroke-width="5" opacity=".42"/>
+  <path fill="url(#rim)" d="M145 41a89 89 0 1 0 70 70 71 71 0 1 1-70-70Z"/>
+  <path fill="#f1f6fc" d="M188 27c5 31 10 36 41 41-31 5-36 10-41 41-5-31-10-36-41-41 31-5 36-10 41-41Z"/>
+</svg>

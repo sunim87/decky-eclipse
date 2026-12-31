@@ -1,6 +1,8 @@
 """Concurrent archive-only jobs. Never touch the installation workspace or game files."""
+from contextlib import suppress
 from copy import copy
 import json
+import re
 import shutil
 import threading
 import stat
@@ -208,6 +210,15 @@ class Downloads:
 
     def resume(self):
         m = self.manager
+        # A crash can leave a partial assembly alongside the completed parts.
+        # Reclaim only the disposable assembly before checking free space.
+        folder = m.runtime / "downloads"
+        with self.lock, suppress(OSError):
+            if not self.foreground and not self._busy() and not folder.is_symlink():
+                for root in folder.glob("*"):
+                    if re.fullmatch("[a-f0-9]{64}", root.name) and not root.is_symlink():
+                        with suppress(OSError):
+                            (root / "assembling.tmp").unlink(missing_ok=True)
         resumed = set()
         for marker in [m.runtime/"active-download.json", *m.runtime.glob("job-*.json")]:
             try:
@@ -232,5 +243,5 @@ class Downloads:
                     resumed.add(key)
                     if marker.name == "active-download.json":
                         marker.unlink(missing_ok=True)
-            except (OSError, KeyError, ValueError, TypeError):
+            except (OSError, KeyError, ValueError, TypeError, RecursionError):
                 continue

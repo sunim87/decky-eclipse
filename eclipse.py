@@ -25,7 +25,6 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = '0.2.13'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -212,7 +211,9 @@ def validate_recipes(recipes):
         require(isinstance(values, list))
         for value in values:
             path(value)
-        require(len({v.casefold() for v in values}) == len(values))
+        unique = {v.casefold() for v in values}
+        require(len(unique) == len(values))
+        return unique
 
     require(isinstance(recipes, dict) and 0 < len(recipes) <= 1000)
     for slug, rule in recipes.items():
@@ -230,6 +231,7 @@ def validate_recipes(recipes):
             require(replaced != slug and replaced in recipes and recipes[replaced]['appid'] == appid)
         # Each download is consumed by moving its hash-named ready file.
         hashes = set()
+        targets = set()
         for asset in [rule] + rule.get('extras', []):
             validate_url(asset['url'], FILE_HOST)
             require(asset.get('scope', 'game') == 'game')
@@ -239,10 +241,14 @@ def validate_recipes(recipes):
             require(type(asset['size']) is int and 0 < asset['size'] <= LIMIT)
             require(type(asset['unpacked_size']) is int and 0 < asset['unpacked_size'] <= 4 * LIMIT)
             path(asset['payload'])
-            paths(asset['files'])
-            require(bool(asset['files']))
+            files = paths(asset['files'])
+            require(files and targets.isdisjoint(files))
+            targets.update(files)
         for name in ('anchors', 'anchor_dirs'):
             paths(rule.get(name, []))
+        # allowed_recipes drops blocked releases and supplies legacy Dying Light anchors.
+        require(rule.get('anchors') or rule.get('anchor_dirs') or
+                slug in BLOCKED_SLUGS or slug == 'dying-light-the-beast')
         for entry in rule.get('remove', []):
             if set(entry) == {'path'}:
                 path(entry['path'])
@@ -292,17 +298,24 @@ class EclipseManager:
         self.downloads = Downloads(self)
         self.progress = {'phase': 'idle', 'message': '대기 중', 'percent': 0, 'appid': None}
         try:
-            self.recipes = allowed_recipes(json.loads((self.plugin / 'recipes.json').read_text(encoding='utf8')))
-        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
+            self.recipes = allowed_recipes(validate_recipes(json.loads((self.plugin / 'recipes.json').read_bytes())))
+        except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
             self.recipes = {}  # A missing bundle should not block journal-based recovery.
         # Each verified source survives an independent outage. Never reuse a
         # previous version's cache before validating the new feed.
-        self.recipe_cache = self.settings / f'eclipse-recipes-{REFRESH_VERSION}.json'
-        self.catalog_cache = self.settings / f'eclipse-catalog-{REFRESH_VERSION}.json'
+        try:
+            version = json.loads((self.plugin / 'package.json').read_bytes())['version']
+            if not re.fullmatch(r'[0-9][0-9A-Za-z.+-]*', version):
+                raise ValueError('Invalid plugin version')
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            version = 'unversioned'
+        self.refresh_version = version
+        self.recipe_cache = self.settings / f'eclipse-recipes-{version}.json'
+        self.catalog_cache = self.settings / f'eclipse-catalog-{version}.json'
         self.refresh_marker = self.settings / 'eclipse-refresh-version.json'
         try:
-            self.refreshed = json.loads(self.refresh_marker.read_text(encoding='utf8')) == REFRESH_VERSION
-        except (OSError, ValueError):
+            self.refreshed = json.loads(self.refresh_marker.read_text(encoding='utf8')) == version
+        except (OSError, ValueError, RecursionError):
             self.refreshed = False
         # An older plugin's cache may point at withdrawn archives. Start with the
         # new bundle and refresh once before relying on persisted data again.
@@ -377,7 +390,7 @@ class EclipseManager:
                         errors.append('저장된 배포 목록을 사용합니다.')
                     if not errors:
                         try:
-                            save(self.refresh_marker, REFRESH_VERSION)
+                            save(self.refresh_marker, self.refresh_version)
                             self.refreshed = True
                         except OSError:
                             errors.append('갱신 기록을 저장하지 못했습니다.')

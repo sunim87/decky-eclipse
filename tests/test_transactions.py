@@ -350,6 +350,20 @@ class TransactionTests(unittest.TestCase):
         self.assertIsNone(self.manager.launch_task('123'))
         self.assertFalse(self.journal.exists())
 
+    def test_interrupted_apply_never_queues_a_steam_write_on_restore_retry(self):
+        self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
+        with patch.object(operations, 'wait_for_launch', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.manager.apply('test', '123', 'OLD=1 %command%', owner=15)
+        self.assertEqual(json.loads(self.journal.read_bytes())['phase'], 'applying')
+        self.assertIsNone(self.manager.launch_task('123'))
+        with patch.object(self.manager, 'copy_progress', side_effect=OSError('disk full')):
+            self.assertFalse(self.manager.restore('123', owner=15)['ok'])
+        self.assertEqual(self.manager.restore('123', owner=15), {'ok': True})
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertIsNone(self.manager.launch_task('123'))
+        self.assertFalse(self.journal.exists())
+
     def test_final_journal_failure_undoes_committed_removal(self):
         target = self.root / 'old.pak'
         target.write_bytes(b'OLD')
@@ -557,6 +571,28 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(task['task_id'], self.manager.launch_task('999')['task_id'])
         self.assertTrue(self.manager.apply('test', '123')['ok'])
         self.assertTrue(self.manager.restore('123')['ok'])
+
+    def test_launch_environment_never_rewrites_game_arguments(self):
+        spec = {'env': {'SteamDeck': '0'}}
+        for args in ('%command% --note "keep SteamDeck=1 here"', '--note "keep SteamDeck=1 here"'):
+            with self.subTest(args=args):
+                self.assertEqual(operations.merge_launch(args, spec),
+                                 'SteamDeck="0" %command% --note "keep SteamDeck=1 here"')
+        current = 'TITLE="keep SteamDeck=1 here" SteamDeck=1 %command%'
+        self.assertEqual(operations.merge_launch(current, spec), 'TITLE="keep SteamDeck=1 here" SteamDeck="0" %command%')
+
+    def test_launch_argument_must_match_a_complete_game_argument(self):
+        spec = {'args': '-job_thread_count=7'}
+        current = 'wrapper -job_thread_count=7 %command% -job_thread_count=70 --note "keep -job_thread_count=7 here"'
+        expected = current + ' -job_thread_count=7'
+        self.assertEqual(operations.merge_launch(current, spec), expected)
+        self.assertEqual(operations.merge_launch(expected, spec), expected)
+
+    def test_launch_override_updates_all_requested_groups(self):
+        current = "WINEDLLOVERRIDES='dinput8=b;DXGI,winmm=b;version=b' %command%"
+        spec = {'env': {'WINEDLLOVERRIDES': 'version=n,b;dxgi=n,b'}}
+        self.assertEqual(operations.merge_launch(current, spec),
+                         'WINEDLLOVERRIDES="dinput8=b;winmm=b;version=n,b;dxgi=n,b" %command%')
 
     def test_launch_duplicates_spacing_and_user_arguments(self):
         spec = {'env': {'SteamDeck': '0'}}
